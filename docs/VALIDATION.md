@@ -8,11 +8,15 @@ Recorded on December 10, 2026 for the initial starter.
 - Android lint: `:app:lintDebug` completed successfully with no errors.
 - APK signature verification using Android SDK `apksigner verify`.
 - Android resource compilation and Java source compilation against the API 36 SDK.
+- GitHub Actions workflow run 2 at commit `23e73b9a0e7bf443d6a4250c27c6f45a4f2fe4ec`:
+  build and lint passed, and both the debug APK and lint report were uploaded successfully.
+  The test APK is available under the repository's **Actions** tab.
 
 Build environment: Linux, Eclipse Temurin JDK 17, Gradle 8.13, Android Gradle Plugin 8.13.2,
 Android SDK Platform 36, SDK Build Tools 35.0.0.
 
-Lint reports nonblocking warnings, including hardcoded English text and optional presentation/tooling improvements.
+Lint reports eight nonblocking warnings about text concatenation, explicit physical left/right edges,
+backup rules, and newer build-tool availability.
 The build also reports Gradle deprecations; this baseline intentionally stays on Gradle 8.13.
 
 ## Still required
@@ -21,7 +25,6 @@ The build also reports Gradle deprecations; this baseline intentionally stays on
 - Long-duration background survival, battery-management behavior, edge-gesture interaction,
   screen lock, rotation, permission revocation, and update persistence.
 - The remaining acceptance checks in `DEVICE_TESTS.md`.
-- GitHub-hosted workflow verification after upload. Local success does not prove hosted-runner behavior.
 
 No emulator or physical phone test has been performed in this initial session.
 There is no automated runtime test suite yet. Build success is not evidence that every Android overlay behavior works on a particular phone.
