@@ -1,0 +1,32 @@
+name: Bug report
+description: Record a panel problem so it can be reproduced and fixed.
+title: "[Bug] "
+body:
+  - type: input
+    id: phone
+    attributes:
+      label: Phone model and Android version
+      placeholder: "Manufacturer/model, Android version"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Edge Panel version or commit
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, expected behavior, and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: service
+    attributes:
+      label: Service state and last error
+      description: Did the handle and foreground notification remain visible? Include the last service error shown in Settings.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Review logs for private data before attaching them.
+      render: text
