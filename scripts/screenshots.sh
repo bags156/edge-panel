@@ -34,11 +34,11 @@ try:
     nodes = list(ET.parse("ui.xml").iter("node"))
 except ET.ParseError:
     nodes = []
-for node in nodes:
-    if needle in (node.get("text") or "") or needle == (node.get("content-desc") or ""):
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
-        print((x1 + x2) // 2, (y1 + y2) // 2)
-        break
+exact = [n for n in nodes if needle == (n.get("text") or "") or needle == (n.get("content-desc") or "")]
+partial = [n for n in nodes if needle in (n.get("text") or "")]
+for node in (exact or partial)[:1]:
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    print((x1 + x2) // 2, (y1 + y2) // 2)
 PY
 )
   if [ -n "$point" ]; then adb shell input tap $point; else echo "text not found: $1"; fi
@@ -142,6 +142,13 @@ adb shell "run-as $PKG mkdir -p files"
 adb shell "cat /data/local/tmp/shot.png | run-as $PKG sh -c 'cat > files/shot.png'"
 adb shell "run-as $PKG ls -l files" || true
 adb shell am force-stop "$PKG"
+# Take Calendar off the page first, so saving what the screenshot finds has something to add back.
+adb shell am force-stop "$PKG"; launch --es screen page; sleep 4
+scroll_down; sleep 1
+tap_text "Choose from everything installed."; sleep 3
+tap_desc "Calendar, chosen"; sleep 1
+tap_text "Save"; sleep 2
+saved_layout layout-before-import
 launch -a dev.bags156.edgepanel.TEST_IMPORT
 # Wait for matching to finish and the list of found apps to open.
 for _ in $(seq 1 30); do
