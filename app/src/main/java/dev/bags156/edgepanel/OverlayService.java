@@ -320,8 +320,9 @@ public final class OverlayService extends Service implements PanelView.Host {
                         }
                         inward = (event.getRawX() - downX) * (onRight ? -1 : 1);
                         across = Math.abs(event.getRawY() - downY);
-                        // Open early, before Android's Back swipe would take over a longer swipe.
-                        if (!opened && inward > slop && inward > across) {
+                        // Start early, before Android's Back swipe would take over a longer swipe. Swipes
+                        // at an angle count too, up to about 70 degrees, so up and down can be aimed for.
+                        if (!opened && Math.hypot(inward, across) > slop && inward > slop / 2f && inward >= across * 0.36f) {
                             opened = true;
                             if (layout.menu && layout.menuChoices() > 1) showMenu(root, onRight, downY, event);
                             else openChoice(Layout.STRAIGHT, root, onRight);

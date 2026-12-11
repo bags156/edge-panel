@@ -23,8 +23,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The swipe menu: the handle's notch bows out of the edge as one piece, split into up to three
- * sections, and stretches toward the finger as it moves. The section the finger is in lights up.
+ * The swipe menu: the handle grows into a curved band split into up to three sections. The one
+ * the swipe is heading for lights up and pops out; letting go opens it.
  * The handle keeps the touch; this window only draws.
  */
 final class SwipeMenu {
@@ -33,7 +33,7 @@ final class SwipeMenu {
     private final Layout layout;
     private final boolean onRight;
     private final int screenWidth;
-    private final float originY;
+    private final float originY, startY;
     private final boolean[] active = new boolean[Layout.SLOTS];
     private final double[][] sections;
     private final String[] labels = new String[Layout.SLOTS];
@@ -55,6 +55,7 @@ final class SwipeMenu {
         this.onRight = onRight;
         this.screenWidth = screenWidth;
         float reach = dp(SwipeMath.HALF_HEIGHT + SwipeMath.THICKNESS / 2 + 24);
+        this.startY = originY;
         this.originY = Math.max(safeTop + reach, Math.min(originY, screenHeight - safeBottom - reach));
         for (int i = 0; i < Layout.SLOTS; i++) {
             Layout.Choice choice = layout.choices[i];
@@ -65,7 +66,7 @@ final class SwipeMenu {
             tinted[i] = icons[i] == null;
             if (tinted[i]) icons[i] = context.getDrawable(symbol(layout, choice)).mutate();
         }
-        sections = SwipeMath.sections(active);
+        sections = SwipeMath.bandSections(active);
         notch = new Notch(context);
     }
 
@@ -119,7 +120,7 @@ final class SwipeMenu {
      */
     int track(float rawX, float rawY, View haptics) {
         double inward = (onRight ? screenWidth - rawX : rawX) / density();
-        double down = (rawY - originY) / density();
+        double down = (rawY - startY) / density(); // from where the finger began, even if the band moved to fit
         if (SwipeMath.isOut(inward, down)) wentOut = true;
         int now = SwipeMath.pick(inward, down, active, wentOut);
         if (now != slot) {
@@ -199,7 +200,7 @@ final class SwipeMenu {
                     canvas.drawPath(piece, rim);
 
                     // The icon and name, in the middle of the section.
-                    double middle = Math.max(-span * 0.72, Math.min(span * 0.72, (sections[i][0] + sections[i][1]) / 2));
+                    double middle = (Math.max(-span, sections[i][0]) + Math.min(span, sections[i][1])) / 2;
                     float cx = px(middle, middleLine), cy = py(middle, middleLine);
                     int size = dp(tinted[i] ? 24 : 28);
                     Drawable icon = icons[i];

@@ -164,3 +164,13 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   let the screen behind show through even with solid colors (measured: a white pixel behind came out 85, not 42).
   The menu's window is now only as big as the band and touchable, so it draws fully opaque; the swipe stays with the
   handle that it started on.
+
+## Aimed swipes — version 0.6.4
+
+- A swipe now picks by the direction it heads from where it began: more than 30 degrees up or down picks up or down.
+  The handle starts the menu for swipes up to about 70 degrees off straight. The band's section borders are placed
+  where those directions cross it, so what's under the finger is what opens.
+- `SwipeMathTest`: straight with drift, 45-degree and steep aimed swipes, each section's middle, borders on the band
+  matching the directions, sliding along the edge not counting, cancelling back at the start, empty slots. Ran
+  locally and in CI with the other unit tests, assemble and lint.
+- Emulator: quick 90 ms flicks up-and-in and down-and-in open Widgets and Contacts.
