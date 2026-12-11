@@ -17,7 +17,8 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Restart service several times | One handle, with no duplicate windows |
 | Swipe inward on left and right edges | Panel opens without launching an underlying app |
 | Short, quick swipe in from the handle with gesture navigation on | Panel opens and stays open; the app underneath doesn't go back |
-| Swipe in, hold, drag up to Widgets and let go | Bubbles fan out with a tick on each; the panel opens on Widgets |
+| Swipe in, hold, drag up to Widgets and let go | The notch bows out toward the finger in three sections, with a tick on each; the panel opens on Widgets |
+| On the Widgets page, tap Calendar and choose Use its widget instead | Calendar's widgets with previews; the chosen one replaces the Calendar icon |
 | Same, dragging down to Contacts | Panel opens on Contacts |
 | Swipe in, drag out, then back to the edge and let go | Bubbles disappear; nothing opens |
 | Set Up to one app, then swipe up | That app opens without the panel |
