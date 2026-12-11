@@ -8,6 +8,6 @@ The owner's initial target is a OnePlus 15 running ColorOS 17.
 - Preserve the application ID and signing identity when preparing updates for the owner's phone.
 - Do not add a backend or third-party runtime dependencies unless the feature needs them.
 - Start the foreground service from a visible activity after an explicit user action. Review Android version restrictions before adding boot startup.
-- Run `./gradlew :app:assembleDebug :app:lintDebug` after code changes.
+- Run `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` after code changes.
 - Use `docs/DEVICE_TESTS.md` for real device verification. Report build checks and device tests separately.
 - Keep signing keys, credentials, device logs, and personal screenshots out of Git.

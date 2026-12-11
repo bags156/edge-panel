@@ -15,7 +15,7 @@ Recorded on December 10, 2026 for the initial starter.
 Build environment: Linux, Eclipse Temurin JDK 17, Gradle 8.13, Android Gradle Plugin 8.13.2,
 Android SDK Platform 36, SDK Build Tools 35.0.0.
 
-Lint reports eight nonblocking warnings about text concatenation, explicit physical left/right edges,
+The initial starter's lint report had eight nonblocking warnings about text concatenation, explicit physical left/right edges,
 backup rules, and newer build-tool availability.
 The build also reports Gradle deprecations; this baseline intentionally stays on Gradle 8.13.
 
@@ -26,5 +26,16 @@ The build also reports Gradle deprecations; this baseline intentionally stays on
   screen lock, rotation, permission revocation, and update persistence.
 - The remaining acceptance checks in `DEVICE_TESTS.md`.
 
-No emulator or physical phone test has been performed in this initial session.
-There is no automated runtime test suite yet. Build success is not evidence that every Android overlay behavior works on a particular phone.
+No emulator or physical phone test has been performed. Build success is not evidence that every Android overlay behavior works on a particular phone.
+
+## Backup and restore iteration — version 0.2.0
+
+- All nine local JVM backup-format tests passed with zero failures/errors. They cover order and edge preservation,
+  duplicate pins, Unicode activity names, empty layouts, unsupported formats/versions, malformed entries,
+  trailing content, invalid UTF-8, and size/count limits.
+- `:app:assembleDebug` and `:app:lintDebug` passed. Lint reported nine warnings and no errors.
+- The resulting APK passed `apksigner verify`.
+- No app permission was added. Backup and restore use the system file picker and perform file I/O off the UI thread.
+
+The JVM tests use the reference `org.json` test dependency. The file picker, confirmation UI, actual Android JSON
+implementation, and saved-preference behavior still require the device acceptance checks.

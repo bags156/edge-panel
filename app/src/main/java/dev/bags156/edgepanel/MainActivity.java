@@ -21,14 +21,25 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONException;
 
 public final class MainActivity extends Activity {
     private PanelPreferences prefs;
     private LinearLayout body;
+    private static final int EXPORT = 20, IMPORT = 21;
+    private String pendingExport;
+    private final ExecutorService fileWork = Executors.newSingleThreadExecutor();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = new PanelPreferences(this);
+        if (state != null) pendingExport = state.getString("pending_export");
     }
 
     @Override public void onResume() {
@@ -100,6 +111,18 @@ public final class MainActivity extends Activity {
         edge.setOnCheckedChangeListener((view, checked) ->
                 prefs.values.edit().putBoolean(PanelPreferences.RIGHT, checked).apply());
         body.addView(edge);
+        button("Back up pins and edge", () -> {
+            try {
+                pendingExport = prefs.backup().encode();
+                openPicker(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, "EdgePanel-settings.json"), EXPORT);
+            } catch (JSONException | IllegalArgumentException error) {
+                showFileError(error);
+            }
+        });
+        button("Restore pins and edge", () -> openPicker(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/json", "text/plain", "application/octet-stream"}), IMPORT));
         button("App battery settings", () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + getPackageName()))));
         text("Swipe inward from the blue edge handle, or tap it. Tap an app to open it; tap outside or Close to dismiss."
@@ -122,6 +145,84 @@ public final class MainActivity extends Activity {
         String error = prefs.values.getString("last_error", "None recorded");
         text("Last service error\n" + error, 13);
         button("Clear last error", () -> { prefs.values.edit().remove("last_error").apply(); render(); });
+    }
+
+    private void openPicker(Intent intent, int request) {
+        try { startActivityForResult(intent, request); }
+        catch (android.content.ActivityNotFoundException error) {
+            Toast.makeText(this, "No file picker is available on this phone", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (request == EXPORT) {
+            String backup = pendingExport;
+            pendingExport = null;
+            if (backup == null) return;
+            fileWork.execute(() -> {
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new IOException("Could not create the backup");
+                    out.write(backup.getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                } catch (IOException | RuntimeException error) {
+                    fileResult(() -> showFileError(error));
+                    return;
+                }
+                fileResult(() -> Toast.makeText(this, "Backup saved", Toast.LENGTH_LONG).show());
+            });
+        } else if (request == IMPORT) {
+            fileWork.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    SettingsBackup backup = SettingsBackup.read(in);
+                    fileResult(() -> confirmRestore(backup));
+                } catch (IOException | JSONException | RuntimeException error) {
+                    fileResult(() -> showFileError(error));
+                }
+            });
+        }
+    }
+
+    private void confirmRestore(SettingsBackup backup) {
+        new AlertDialog.Builder(this).setTitle("Restore this layout?")
+                .setMessage(backup.pins.size() + " pinned apps on the " + (backup.right ? "right" : "left")
+                        + " edge. This replaces your current layout. The panel will stop until you tap Start again.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Restore", (dialog, which) -> {
+                    prefs.setEnabled(false);
+                    stopService(new Intent(this, OverlayService.class));
+                    fileWork.execute(() -> {
+                        boolean saved = prefs.restore(backup);
+                        fileResult(() -> {
+                            render();
+                            Toast.makeText(this, saved ? "Layout restored. Tap Start when ready."
+                                    : "Could not finish saving. Check your layout before restarting.", Toast.LENGTH_LONG).show();
+                        });
+                    });
+                }).show();
+    }
+
+    private void fileResult(Runnable action) {
+        runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) action.run(); });
+    }
+
+    private void showFileError(Exception error) {
+        new AlertDialog.Builder(this).setTitle("Backup or restore failed")
+                .setMessage(error instanceof JSONException ? "This file is not a valid Edge Panel settings backup."
+                        : error.getMessage() == null ? "Could not access this file" : error.getMessage())
+                .setPositiveButton("OK", null).show();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("pending_export", pendingExport);
+    }
+
+    @Override protected void onDestroy() {
+        fileWork.shutdown();
+        super.onDestroy();
     }
 
     private void choosePins() {

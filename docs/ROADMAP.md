@@ -7,7 +7,7 @@
 - [ ] Complete `DEVICE_TESTS.md` on that phone.
 - [ ] Adjust the edge gesture if it conflicts with system navigation.
 - [ ] Set up stable release signing so updates preserve saved pins.
-- [ ] Add settings export/import before relying on the app daily.
+- [x] Add settings export/import with a restore preview, validation, and ordered-pin preservation.
 - [ ] Add explicit, opt-in startup after reboot with version-specific Android checks.
 
 ## Then: make everyday adjustments easier

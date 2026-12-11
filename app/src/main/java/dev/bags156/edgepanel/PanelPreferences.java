@@ -33,6 +33,14 @@ final class PanelPreferences {
         values.edit().putString(PINS, new JSONArray(new LinkedHashSet<>(pins)).toString()).apply();
     }
 
+    SettingsBackup backup() { return new SettingsBackup(pins(), right()); }
+
+    boolean restore(SettingsBackup backup) {
+        // A single editor applies the complete layout together. Restore never enables an overlay.
+        return values.edit().putString(PINS, new JSONArray(backup.pins).toString())
+                .putBoolean(RIGHT, backup.right).putBoolean("enabled", false).commit();
+    }
+
     boolean right() { return values.getBoolean(RIGHT, true); }
     boolean enabled() { return values.getBoolean("enabled", false); }
     void setEnabled(boolean enabled) { values.edit().putBoolean("enabled", enabled).apply(); }

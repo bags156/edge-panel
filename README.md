@@ -13,6 +13,7 @@ This is an independent implementation; it contains no Panels source code or asse
 - Supports the left or right edge, outside-tap dismissal, and a Close button.
 - Runs a foreground service with a visible notification and a Stop action.
 - Shows overlay permission, service status, and the last service error in Settings.
+- Backs up ordered pins and edge choice to a file you choose; validates and previews a restore before replacing your layout.
 
 **Status:** initial working-source starter. See [validation](docs/VALIDATION.md) for checks actually run.
 Phone behavior still needs device testing. This is not yet a complete replacement for Panels.
@@ -32,7 +33,7 @@ Requires Android 8.0 or newer (API 26+). This baseline compiles and targets API 
 Command line, after configuring `ANDROID_HOME` or `local.properties`:
 
 ```sh
-./gradlew :app:assembleDebug :app:lintDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -55,6 +56,12 @@ Start with [the troubleshooting guide](docs/TROUBLESHOOTING.md) if something sto
 
 ## Updating your own phone
 
+Tap **Back up pins and edge** in Edge Panel before a reinstall. Save the JSON file somewhere you can find again.
+After reinstalling, tap **Restore pins and edge**, choose that file, review the pin count and edge, and confirm.
+Restore replaces the current layout and leaves the panel stopped until you tap Start. Canceling or choosing an invalid
+file keeps the current layout. Uninstalled apps remain in the restored list so you can remove or reinstall them later.
+The backup contains component names and edge choice; it does not grant permissions or start the service.
+
 Build updates on the **same computer with the same signing key**, then install with `adb install -r`.
 This preserves local pins. Back up your signing key before relying on the app long term.
 
@@ -70,7 +77,7 @@ A stable release-signing workflow is an early roadmap item; no signing secrets a
 - Some apps deliberately hide overlays. Lock-screen launching is blocked.
 - Pins cover launcher activities in the current user profile. Work profiles, widgets, notification badges, folders, icon packs, and contact shortcuts are not implemented.
 - Handle position and size, panel width, and column count use constants in the source for now.
-- Settings are local only. Export/import and backup are not implemented.
+- Backups are manual files you control. Automatic cloud backup is not implemented.
 
 See [ROADMAP.md](docs/ROADMAP.md) for the next steps and [manual checks](docs/DEVICE_TESTS.md) before daily use.
 

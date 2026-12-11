@@ -27,5 +27,9 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Swipe Settings out of recents | Test that foreground service remains available on this phone |
 | Reboot or Force stop | Manual Start is required in this version; pins remain saved |
 | Update with same signing key | Pins persist without uninstalling |
+| Back up, change pins/edge, restore | Preview shows saved count/edge; confirmed restore returns original order and leaves panel stopped |
+| Cancel the file picker or restore confirmation | Current layout and running service remain unchanged |
+| Import an unrelated, damaged, future-version, oversized, or invalid UTF-8 file | Error is shown; current layout remains intact |
+| Rotate while the export picker is open | Returned file contains the layout captured when Back up was tapped |
 
 Repeat relevant checks after every service or gesture fix.

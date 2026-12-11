@@ -40,9 +40,12 @@ Reproduce the problem while Logcat is running. Review logs before attaching them
 
 ## Fix, rebuild, verify
 
+Use **Back up pins and edge** before reinstalling. Restoring that file can recover a layout after uninstalling,
+but it does not restore overlay permission or start the service. Regrant permission and tap Start when ready.
+
 1. Reproduce one failure consistently.
 2. Change the smallest relevant source file listed in the README.
-3. Run `./gradlew :app:assembleDebug :app:lintDebug`.
+3. Run `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`.
 4. Install the update using the same signing key with `adb install -r`.
 5. Run the relevant device checks in `DEVICE_TESTS.md`, including pin persistence and Stop behavior.
 
