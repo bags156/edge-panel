@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -20,8 +21,14 @@ final class Layout {
     static final int MAX_PAGES = 10, MAX_ITEMS = 512, MAX_FOLDER_ITEMS = 60;
     static final String DEFAULT_COLOR = "#A8C7FA";
     static final String BLACK = "black", DARK = "dark";
-    /** Version 2 is the slim, Message Center style handle. Layouts saved before it get the new look once. */
-    static final int STYLE = 3;
+    /**
+     * Version 2 is the slim, Message Center style handle; 3 the smaller four-across grid; 4 adds page
+     * ids and the swipe menu. Layouts saved before a version get its changes once.
+     */
+    static final int STYLE = 4;
+    /** The swipe menu's slots: straight in (also a quick swipe or a tap), up and down. */
+    static final int STRAIGHT = 0, UP = 1, DOWN = 2, SLOTS = 3;
+    private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,40}");
     static final Pattern COMPONENT = Pattern.compile("[\\p{L}\\p{N}_.$]+/[\\p{L}\\p{N}_.$]+");
     private static final Pattern NUMBER = Pattern.compile("[0-9+*#(),;. \\-]{1,64}");
     private static final Pattern COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
@@ -42,11 +49,90 @@ final class Layout {
     String background = BLACK;
     boolean autoStart = true;
     final List<Page> pages = new ArrayList<>();
+    /** Swipe in, drag to one of these and let go. Off: a swipe opens the straight-in choice. */
+    boolean menu = true;
+    final Choice[] choices = {Choice.none(), Choice.none(), Choice.none()};
 
     static final class Page {
+        /** Stays the same when the page is renamed or moved, so the swipe menu can point at it. */
+        String id;
         String name;
         final List<Item> items = new ArrayList<>();
-        Page(String name) { this.name = name; }
+        Page(String name) { this(newId(), name); }
+        Page(String id, String name) { this.id = id; this.name = name; }
+    }
+
+    static String newId() { return "p" + UUID.randomUUID().toString().replace("-", "").substring(0, 10); }
+
+    /** One of the swipe menu's choices. */
+    static final class Choice {
+        static final String NONE = "none", PAGE = "page", ALL_APPS = "allApps", APP = "app", TOOL = "tool";
+        final String type;
+        String page;       // page: its id
+        String component;  // app
+        String tool;       // tool
+
+        Choice(String type) { this.type = type; }
+
+        static Choice none() { return new Choice(NONE); }
+        static Choice page(Page page) { Choice choice = new Choice(PAGE); choice.page = page.id; return choice; }
+        static Choice app(String component) { Choice choice = new Choice(APP); choice.component = component; return choice; }
+        static Choice tool(String id) { Choice choice = new Choice(TOOL); choice.tool = id; return choice; }
+
+        boolean isNone() { return NONE.equals(type); }
+
+        JSONObject toJson() throws JSONException {
+            JSONObject json = new JSONObject().put("type", type);
+            if (PAGE.equals(type)) json.put("page", page);
+            if (APP.equals(type)) json.put("component", component);
+            if (TOOL.equals(type)) json.put("tool", tool);
+            return json;
+        }
+
+        static Choice fromJson(Object value) throws JSONException {
+            if (!(value instanceof JSONObject)) throw invalid("swipe menu choice");
+            JSONObject json = (JSONObject) value;
+            Choice choice = new Choice(text(json, "type", 20));
+            switch (choice.type) {
+                case NONE: case ALL_APPS: break;
+                case PAGE:
+                    choice.page = text(json, "page", 40);
+                    if (!ID.matcher(choice.page).matches()) throw invalid("page id");
+                    break;
+                case APP: choice.component = component(json, "component"); break;
+                case TOOL:
+                    choice.tool = text(json, "tool", 40);
+                    if (Tools.find(choice.tool) == null) throw invalid("quick tool");
+                    break;
+                default: throw invalid("swipe menu choice");
+            }
+            return choice;
+        }
+    }
+
+    int pageIndex(String id) {
+        for (int i = 0; i < pages.size(); i++) if (pages.get(i).id.equals(id)) return i;
+        return -1;
+    }
+
+    /** How many of the menu's slots hold something; with one or none the handle just opens straight in. */
+    int menuChoices() {
+        int count = 0;
+        for (Choice choice : choices) if (!choice.isNone()) count++;
+        return count;
+    }
+
+    /**
+     * Points choices at pages that still exist: a deleted page's choice goes back to the first page
+     * (straight in) or to nothing (up and down).
+     */
+    void repairMenu() {
+        for (int slot = 0; slot < SLOTS; slot++) {
+            Choice choice = choices[slot];
+            boolean broken = choice.isNone() ? slot == STRAIGHT
+                    : Choice.PAGE.equals(choice.type) && pageIndex(choice.page) < 0;
+            if (broken) choices[slot] = slot == STRAIGHT ? Choice.page(pages.get(0)) : Choice.none();
+        }
     }
 
     static final class Item {
@@ -191,7 +277,33 @@ final class Layout {
     static Layout empty() {
         Layout layout = new Layout();
         layout.pages.add(new Page("Apps"));
+        layout.repairMenu();
         return layout;
+    }
+
+    /** What a new install starts with: Apps, Widgets and Contacts pages, one swipe direction each. */
+    static Layout starter() {
+        Layout layout = empty();
+        layout.addMenuPages();
+        return layout;
+    }
+
+    /**
+     * Adds Widgets and Contacts pages (unless pages with those names exist) and points the swipe menu
+     * at the first page (straight in), Widgets (up) and Contacts (down).
+     */
+    private void addMenuPages() {
+        Page widgets = pageNamed("Widgets"), contacts = pageNamed("Contacts");
+        if (widgets == null && pages.size() < MAX_PAGES) pages.add(widgets = new Page("Widgets"));
+        if (contacts == null && pages.size() < MAX_PAGES) pages.add(contacts = new Page("Contacts"));
+        choices[STRAIGHT] = Choice.page(pages.get(0));
+        choices[UP] = widgets != null && widgets != pages.get(0) ? Choice.page(widgets) : Choice.none();
+        choices[DOWN] = contacts != null && contacts != pages.get(0) ? Choice.page(contacts) : Choice.none();
+    }
+
+    private Page pageNamed(String name) {
+        for (Page page : pages) if (page.name.trim().equalsIgnoreCase(name)) return page;
+        return null;
     }
 
     /** Version 1 kept an ordered list of launcher components and a left/right choice. Order is kept exactly. */
@@ -221,10 +333,13 @@ final class Layout {
                 JSONObject json = item.toJson(includeWidgets);
                 if (json != null) items.put(json);
             }
-            pageArray.put(new JSONObject().put("name", page.name).put("items", items));
+            pageArray.put(new JSONObject().put("id", page.id).put("name", page.name).put("items", items));
         }
+        JSONArray choiceArray = new JSONArray();
+        for (Choice choice : choices) choiceArray.put(choice.toJson());
+        JSONObject swipeMenu = new JSONObject().put("on", menu).put("choices", choiceArray);
         return new JSONObject().put("style", STYLE).put("edge", edge).put("autoStart", autoStart)
-                .put("handle", handle).put("panel", panel).put("pages", pageArray);
+                .put("handle", handle).put("panel", panel).put("menu", swipeMenu).put("pages", pageArray);
     }
 
     static Layout fromJson(JSONObject json, boolean allowWidgets) throws JSONException {
@@ -271,7 +386,11 @@ final class Layout {
         for (int p = 0; p < pageArray.length(); p++) {
             if (!(pageArray.get(p) instanceof JSONObject)) throw invalid("page");
             JSONObject pageJson = pageArray.getJSONObject(p);
-            Page page = new Page(text(pageJson, "name", 40));
+            // Pages saved before version 4 have no id; numbering them keeps loading predictable.
+            String id = pageJson.has("id") ? text(pageJson, "id", 40) : "p" + (p + 1);
+            if (!ID.matcher(id).matches()) throw invalid("page id");
+            if (layout.pageIndex(id) >= 0) id = newId();
+            Page page = new Page(id, text(pageJson, "name", 40));
             JSONArray items = pageJson.getJSONArray("items");
             if (items.length() > MAX_ITEMS) throw invalid("number of items");
             for (int i = 0; i < items.length(); i++) {
@@ -281,6 +400,16 @@ final class Layout {
             layout.pages.add(page);
         }
         if (layout.pages.isEmpty()) layout.pages.add(new Page("Apps"));
+        if (json.has("menu")) {
+            JSONObject swipeMenu = object(json, "menu");
+            layout.menu = flag(swipeMenu, "on", true);
+            JSONArray choiceArray = swipeMenu.getJSONArray("choices");
+            if (choiceArray.length() > SLOTS) throw invalid("swipe menu");
+            for (int i = 0; i < choiceArray.length(); i++) layout.choices[i] = Choice.fromJson(choiceArray.get(i));
+        } else if (style < 4) {
+            layout.addMenuPages();
+        }
+        layout.repairMenu();
         return layout;
     }
 

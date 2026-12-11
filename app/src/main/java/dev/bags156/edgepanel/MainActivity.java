@@ -76,6 +76,8 @@ public final class MainActivity extends Activity {
     static final String RESTART = "dev.bags156.edgepanel.RESTART";
     /** Turns the panel on and opens it over whatever is underneath. */
     static final String SHOW = "dev.bags156.edgepanel.SHOW_PANEL";
+    /** Opens settings at a page, by its id: the panel's Edit button sends the page that's showing. */
+    static final String EDIT_PAGE = "dev.bags156.edgepanel.EDIT_PAGE";
     /** Debug builds only: a sample layout, for emulator screenshots. */
     static final String DEMO = "dev.bags156.edgepanel.DEMO";
     /** Debug builds only: runs "Apps from a screenshot" on files/shot.png, for emulator checks. */
@@ -96,6 +98,7 @@ public final class MainActivity extends Activity {
     private String pendingExport;
     private int pendingWidget = -1;
     private boolean restartRequested, showRequested, testImport;
+    private String openPageId;
     private BackCallbacks back;
     private final ExecutorService fileWork = Executors.newSingleThreadExecutor();
     private final ExecutorService iconWork = Executors.newSingleThreadExecutor();
@@ -130,6 +133,7 @@ public final class MainActivity extends Activity {
         boolean debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (DEMO.equals(action) && debug) seedDemo();
         if (TEST_IMPORT.equals(action) && debug) testImport = true;
+        if (intent != null && intent.getStringExtra(EDIT_PAGE) != null) openPageId = intent.getStringExtra(EDIT_PAGE);
         // Debug builds: open straight to a screen, for emulator screenshots.
         String open = debug && intent != null ? intent.getStringExtra("screen") : null;
         if ("look".equals(open)) screen = LOOK;
@@ -160,6 +164,11 @@ public final class MainActivity extends Activity {
 
     private void render() {
         reload();
+        if (openPageId != null) {
+            int index = layout.pageIndex(openPageId);
+            if (index >= 0) { screen = PAGE; pageIndex = index; folderIndex = -1; }
+            openPageId = null;
+        }
         if (pageIndex >= layout.pages.size()) {
             pageIndex = 0;
             if (screen == PAGE || screen == FOLDER) screen = HOME;
@@ -241,7 +250,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < layout.pages.size(); i++) {
             Layout.Page page = layout.pages.get(i);
             final int index = i;
-            row(pages, R.drawable.ic_apps, Style.BLUE, page.name, count(page.items.size()), "",
+            row(pages, SwipeMenu.symbol(layout, Layout.Choice.page(page)), Style.BLUE, page.name, count(page.items.size()), "",
                     () -> { pageIndex = index; screen = PAGE; render(); });
         }
         row(pages, R.drawable.ic_image, Style.TEAL, "Add apps from a screenshot",
@@ -257,6 +266,8 @@ public final class MainActivity extends Activity {
                 save();
             }));
         }
+
+        swipeMenuGroup();
 
         LinearLayout look = group("Look");
         colorRow(look);
@@ -464,6 +475,7 @@ public final class MainActivity extends Activity {
     }
 
     private void persist() {
+        layout.repairMenu(); // a deleted page's swipe menu choice falls back
         prefs.save(layout);
         loadedLayout = prefs.values.getString(PanelPreferences.LAYOUT, null);
     }
@@ -523,7 +535,7 @@ public final class MainActivity extends Activity {
             @Override public View brightness() { return null; }
         };
         LinearLayout card = PanelView.build(this, layout, stageState, screenWidth, Math.round(screenHeight * 0.68f), host, icons);
-        int cardWidth = PanelView.cardWidth(this, layout, screenWidth);
+        int cardWidth = PanelView.cardWidth(this, layout, stageState, screenWidth);
         card.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int cardHeight = card.getMeasuredHeight();
         float scale = Math.min(1f, Math.min((height - dp(24)) / (float) cardHeight, (width * 0.82f) / cardWidth));
@@ -1392,8 +1404,12 @@ public final class MainActivity extends Activity {
     /** Debug builds: a believable layout from the apps on this device, for emulator screenshots. */
     private void seedDemo() {
         List<AppCatalog.Entry> entries = AppCatalog.load(this);
-        Layout demo = Layout.empty();
+        Layout demo = Layout.starter(); // Apps, Widgets (empty) and Contacts, with the swipe menu
         Layout.Page apps = demo.pages.get(0);
+        Layout.Item sam = new Layout.Item(Layout.Item.CONTACT);
+        sam.label = "Sam";
+        sam.number = "555 0100";
+        demo.pages.get(2).items.add(sam);
         for (int i = 0; i < Math.min(8, entries.size()); i++) apps.items.add(Layout.Item.app(entries.get(i).component));
         if (entries.size() > 10) {
             Layout.Item folder = new Layout.Item(Layout.Item.FOLDER);
@@ -1870,6 +1886,68 @@ public final class MainActivity extends Activity {
             content.addView(cancel);
         }
         sheet[0] = sheet(content, false);
+    }
+
+    // ---- Swipe menu ---------------------------------------------------------------------------
+
+    private void swipeMenuGroup() {
+        LinearLayout swipe = group("Swipe menu");
+        toggle(swipe, R.drawable.ic_handle, Style.TEAL, "Swipe menu", "Swipe in, drag to a choice, let go.", layout.menu,
+                value -> { layout.menu = value; save(); });
+        String[] directions = {"Straight in", "Up", "Down"};
+        int[] arrows = {R.drawable.ic_side, R.drawable.ic_up, R.drawable.ic_down};
+        for (int slot = 0; slot < Layout.SLOTS; slot++) {
+            if (!layout.menu && slot != Layout.STRAIGHT) continue;
+            final int at = slot;
+            row(swipe, arrows[slot], slot == Layout.STRAIGHT ? Style.BLUE : Style.PURPLE,
+                    layout.menu ? directions[slot] : "A swipe opens", SwipeMenu.label(this, layout, layout.choices[slot]), "",
+                    () -> chooseForSlot(at));
+        }
+        note(swipe, layout.menu ? "A quick swipe or a tap on the handle opens Straight in. Drag back to the edge to cancel."
+                : "Turn the menu on to pick between up to three things each time you swipe.");
+    }
+
+    private void chooseForSlot(int slot) {
+        String[] titles = {"Straight in opens", "Up opens", "Down opens"};
+        LinearLayout content = sheetContent(titles[slot]);
+        boolean tall = layout.pages.size() > 4;
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(list);
+        content.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                tall ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT, tall ? 1 : 0));
+        Dialog[] sheet = new Dialog[1];
+        for (Layout.Page page : layout.pages) {
+            Layout.Choice choice = Layout.Choice.page(page);
+            sheetRow(list, SwipeMenu.symbol(layout, choice), Style.BLUE, page.name + " page", false, sheet,
+                    () -> setChoice(slot, choice));
+        }
+        sheetRow(list, R.drawable.ic_search, Style.TEAL, "All apps, A to Z", false, sheet,
+                () -> setChoice(slot, new Layout.Choice(Layout.Choice.ALL_APPS)));
+        sheetRow(list, R.drawable.ic_window, Style.PURPLE, "Open one app", false, sheet, () -> {
+            List<AppCatalog.Entry> apps = AppCatalog.load(this);
+            List<String> names = new ArrayList<>();
+            for (AppCatalog.Entry entry : apps) names.add(entry.label);
+            pickOne("Open which app?", names, index -> setChoice(slot, Layout.Choice.app(apps.get(index).component)));
+        });
+        sheetRow(list, R.drawable.ic_bolt, Style.AMBER, "Run a quick tool", false, sheet, () -> {
+            List<String> names = new ArrayList<>();
+            for (Tools.Tool tool : Tools.ALL) names.add(tool.label);
+            pickOne("Run which tool?", names, index -> setChoice(slot, Layout.Choice.tool(Tools.ALL.get(index).id)));
+        });
+        if (slot != Layout.STRAIGHT) {
+            sheetRow(list, R.drawable.ic_close, Style.GRAY, "Nothing", false, sheet, () -> setChoice(slot, Layout.Choice.none()));
+        }
+        sheet[0] = sheet(content, tall);
+    }
+
+    private void setChoice(int slot, Layout.Choice choice) {
+        layout.choices[slot] = choice;
+        save();
+        toast((slot == Layout.STRAIGHT ? "Straight in" : slot == Layout.UP ? "Up" : "Down") + " now opens "
+                + SwipeMenu.label(this, layout, choice));
     }
 
     private void choosePage(String title, IntConsumer done) {

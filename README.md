@@ -8,6 +8,9 @@ This is an independent implementation; it contains no Panels source code or asse
 
 - A slim handle on the left, right or both edges, in the style of Message Center's side panel. Swipe in or tap
   to open the panel; hold the handle and drag to move it.
+- A swipe menu: swipe in, drag to one of up to three bubbles, and let go. Out of the box, straight in opens
+  Apps, up opens Widgets, and down opens Contacts. Each direction can instead open any page, every app A to Z,
+  one app, or a quick tool. A quick swipe or a tap opens straight in; dragging back to the edge cancels.
 - A floating black card that slides out beside the handle, with page tabs, your items, and an **Edit panel**
   button. A tap outside, Back, or the close button dismisses it; the outside tap never reaches the app underneath.
 - One accent color you choose (nine presets or any hex color) for the handle, the chosen tab and the button.

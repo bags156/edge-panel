@@ -40,10 +40,10 @@ final class PanelView {
         View brightness();
     }
 
-    /** Which page and folder are showing, and whether the brightness slider is open. */
+    /** Which page and folder are showing, whether it's every app A to Z, and whether the brightness slider is open. */
     static final class State {
         int page, folder = -1;
-        boolean brightness;
+        boolean allApps, brightness;
     }
 
     static int cellWidth(Context c, Layout layout, int screenWidth) {
@@ -55,6 +55,18 @@ final class PanelView {
     static int cardWidth(Context c, Layout layout, int screenWidth) {
         int grid = cellWidth(c, layout, screenWidth) * layout.columns + Style.dp(c, 12);
         return Math.max(grid, Math.min(Style.dp(c, 216), screenWidth - Style.dp(c, 48)));
+    }
+
+    /** Wider on a page with widgets: most are laid out for about 320 dp or more. */
+    static int cardWidth(Context c, Layout layout, State state, int screenWidth) {
+        int width = cardWidth(c, layout, screenWidth);
+        if (state.allApps || state.folder >= 0 || state.page >= layout.pages.size()) return width;
+        for (Layout.Item item : layout.pages.get(state.page).items) {
+            if (Layout.Item.WIDGET.equals(item.type)) {
+                return Math.max(width, Math.min(Style.dp(c, 360), screenWidth - Style.dp(c, 28)));
+            }
+        }
+        return width;
     }
 
     static LinearLayout build(Context c, Layout layout, State state, int screenWidth, int maxGridHeight,
@@ -75,24 +87,29 @@ final class PanelView {
         Layout.Item folder = state.folder >= 0 && state.folder < page.items.size()
                 && Layout.Item.FOLDER.equals(page.items.get(state.folder).type) ? page.items.get(state.folder) : null;
         if (folder == null) state.folder = -1;
+        if (state.allApps) state.folder = -1;
 
         // Header: a back arrow in a folder, the title or the page tabs, and close.
         LinearLayout top = new LinearLayout(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setMinimumHeight(dp(c, 44));
-        if (folder != null) {
+        if (state.allApps) {
+            TextView title = title(c, "All apps");
+            title.setPadding(dp(c, 14), 0, 0, 0);
+            top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        } else if (folder != null) {
             top.addView(control(c, R.drawable.ic_back, "Back to " + page.name, () -> host.openFolder(-1)),
                     new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
             top.addView(title(c, folder.label), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         } else if (layout.pages.size() > 1) {
             LinearLayout tabs = new LinearLayout(c);
-            tabs.setPadding(dp(c, 8), 0, dp(c, 4), 0);
+            tabs.setPadding(dp(c, 6), 0, dp(c, 2), 0);
             for (int i = 0; i < layout.pages.size(); i++) {
                 final int index = i;
                 TextView tab = tab(c, layout.pages.get(i).name, i == state.page, accent);
                 tab.setOnClickListener(v -> host.showPage(index));
                 LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 32));
-                if (i > 0) at.setMarginStart(dp(c, 6));
+                if (i > 0) at.setMarginStart(dp(c, 4));
                 tabs.addView(tab, at);
             }
             HorizontalScrollView scroll = new HorizontalScrollView(c);
@@ -118,27 +135,32 @@ final class PanelView {
         }
 
         List<Layout.Item> items = folder != null ? folder.items : page.items;
+        if (state.allApps) {
+            items = new ArrayList<>();
+            for (AppCatalog.Entry entry : AppCatalog.load(c)) items.add(Layout.Item.app(entry.component));
+        }
         int cell = cellWidth(c, layout, screenWidth);
+        int wide = cardWidth(c, layout, state, screenWidth) - dp(c, 12);
         GridLayout grid = new GridLayout(c);
         grid.setColumnCount(layout.columns);
         int shown = 0;
         for (int i = 0; i < items.size(); i++) {
             Layout.Item item = items.get(i);
             boolean isWidget = Layout.Item.WIDGET.equals(item.type);
-            View view = isWidget ? widget(c, layout, item, cell * layout.columns, host) : cell(c, layout, item, i, host, icons);
+            View view = isWidget ? widget(c, layout, item, wide, host) : cell(c, layout, item, i, host, icons);
             if (view == null) continue; // an uninstalled app shouldn't stop the others from showing
             GridLayout.LayoutParams params = isWidget
                     ? new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(0, layout.columns))
                     : new GridLayout.LayoutParams();
-            params.width = isWidget ? cell * layout.columns : cell;
+            params.width = isWidget ? wide : cell;
             params.height = isWidget ? dp(c, item.height) : ViewGroup.LayoutParams.WRAP_CONTENT;
             if (isWidget) params.setMargins(0, dp(c, 4), 0, dp(c, 4));
             grid.addView(view, params);
             shown++;
         }
         if (shown == 0) {
-            TextView empty = Style.text(c, folder != null ? "This folder is empty." : "Nothing here yet. Tap Edit panel to add apps.",
-                    14, Style.MUTED, false);
+            TextView empty = Style.text(c, folder != null ? "This folder is empty."
+                    : "Nothing on " + page.name + " yet.\nTap Edit panel to add apps, widgets or contacts.", 14, Style.MUTED, false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(c, 18), dp(c, 22), dp(c, 18), dp(c, 22));
             card.addView(empty);
@@ -197,9 +219,9 @@ final class PanelView {
     }
 
     private static TextView tab(Context c, String name, boolean on, int accent) {
-        TextView tab = Style.text(c, name, 14, on ? accent : Style.MUTED, true);
+        TextView tab = Style.text(c, name, 13, on ? accent : Style.MUTED, true);
         tab.setGravity(Gravity.CENTER);
-        tab.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        tab.setPadding(dp(c, 10), 0, dp(c, 10), 0);
         tab.setSingleLine(true);
         GradientDrawable look = Style.shape(on ? Style.mix(accent, Color.WHITE, 0f, 0x2e) : 0, dp(c, 18));
         if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);

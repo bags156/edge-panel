@@ -128,6 +128,43 @@ adb shell input tap $((W / 5)) $((H / 4))
 shoot 10d-tap-away 2
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
+# The swipe menu: swipe in, hold, drag to a bubble, let go. Bubbles sit 112 dp from where the swipe
+# began; up and down are 55 degrees off straight in.
+D=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
+dp() { echo $(( $1 * D / 160 )); }
+gesture() { # name, x, y of the end point, then whether to shoot while holding
+  adb shell input motionevent DOWN $((W - 8)) $((H / 2))
+  adb shell input motionevent MOVE $((W - $(dp 24))) $((H / 2))
+  adb shell input motionevent MOVE $(( (W - $(dp 24) + $2) / 2 )) $(( (H / 2 + $3) / 2 ))
+  adb shell input motionevent MOVE $2 $3
+  sleep 1
+  if [ "$4" = hold ]; then shoot "$1-holding" 0; fi
+  adb shell input motionevent UP $2 $3
+  shoot "$1" 2
+  adb shell input keyevent KEYCODE_HOME; sleep 2
+}
+gesture 14-menu-up $((W - $(dp 64))) $((H / 2 - $(dp 92))) hold
+gesture 15-menu-down $((W - $(dp 64))) $((H / 2 + $(dp 92))) hold
+gesture 16-menu-straight $((W - $(dp 112))) $((H / 2)) no
+# Out to a bubble and back to the edge: nothing opens.
+adb shell input motionevent DOWN $((W - 8)) $((H / 2))
+adb shell input motionevent MOVE $((W - $(dp 40))) $((H / 2))
+adb shell input motionevent MOVE $((W - $(dp 110))) $((H / 2))
+sleep 1
+adb shell input motionevent MOVE $((W - $(dp 12))) $((H / 2))
+adb shell input motionevent UP $((W - $(dp 12))) $((H / 2))
+shoot 17-menu-cancelled 2
+adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-after-cancel.txt" || true
+adb shell input keyevent KEYCODE_HOME; sleep 2
+
+# Settings: the swipe menu's section and the sheet for choosing what Up opens.
+adb shell am force-stop "$PKG"; launch; sleep 3
+scroll_down; sleep 1; scroll_down; sleep 1
+shoot 18-settings-swipe-menu 1
+tap_text "Up"
+shoot 19-choose-up 2
+adb shell input keyevent KEYCODE_BACK; sleep 1
+
 # The preview's Tools page and a folder, in the new color.
 adb shell am force-stop "$PKG"; launch; sleep 3
 tap_text "Tools"

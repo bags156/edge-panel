@@ -167,7 +167,10 @@ public final class OverlayService extends Service implements PanelView.Host {
             rebuild();
         }
         goForeground();
-        if (OPEN.equals(action)) main.postDelayed(() -> openPanel(null, !Layout.LEFT.equals(layout.edge)), 200);
+        if (OPEN.equals(action)) main.postDelayed(() -> {
+            state.allApps = false;
+            openPanel(null, !Layout.LEFT.equals(layout.edge));
+        }, 200);
         return START_STICKY;
     }
 
@@ -283,7 +286,7 @@ public final class OverlayService extends Service implements PanelView.Host {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         params.setTitle("Edge Panel handle");
-        root.setOnClickListener(v -> openPanel(root, onRight));
+        root.setOnClickListener(v -> openChoice(Layout.STRAIGHT, root, onRight));
         root.setOnTouchListener(new View.OnTouchListener() {
             private float downX, downY, inward, across;
             private int startY;
@@ -302,6 +305,10 @@ public final class OverlayService extends Service implements PanelView.Host {
                         main.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                         return true;
                     case MotionEvent.ACTION_MOVE:
+                        if (menu != null) {
+                            menu.track(event.getRawX(), event.getRawY(), root);
+                            return true;
+                        }
                         if (dragging) {
                             params.y = clampHandle(startY + Math.round(event.getRawY() - downY), params.height, screen().y);
                             try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
@@ -316,12 +323,23 @@ public final class OverlayService extends Service implements PanelView.Host {
                         // Open early, before Android's Back swipe would take over a longer swipe.
                         if (!opened && inward > slop && inward > across) {
                             opened = true;
-                            openPanel(root, onRight);
+                            if (layout.menu && layout.menuChoices() > 1) showMenu(root, onRight, downY, event);
+                            else openChoice(Layout.STRAIGHT, root, onRight);
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         main.removeCallbacks(hold);
+                        if (menu != null) {
+                            // Let go on a bubble to open it; a quick swipe opens straight in; back at the edge, nothing.
+                            boolean taken = event.getActionMasked() == MotionEvent.ACTION_CANCEL;
+                            int slot = taken ? menu.slot() : menu.track(event.getRawX(), event.getRawY(), root);
+                            closeMenu();
+                            if (slot == SwipeMath.CANCEL) return true;
+                            if (taken) swipeTakenAt = SystemClock.uptimeMillis();
+                            openChoice(slot >= 0 ? slot : Layout.STRAIGHT, root, onRight);
+                            return true;
+                        }
                         if (dragging) {
                             root.animate().scaleX(1f).setDuration(120).start();
                             // Remember where it was left, as a share of the screen height.
@@ -336,7 +354,7 @@ public final class OverlayService extends Service implements PanelView.Host {
                             // them) don't leave the handle's stretch of edge alone. Open anyway, and
                             // don't let the Back that the swipe ends in close the panel straight away.
                             swipeTakenAt = SystemClock.uptimeMillis();
-                            openPanel(root, onRight);
+                            openChoice(Layout.STRAIGHT, root, onRight);
                         }
                         return true;
                     default:
@@ -398,6 +416,7 @@ public final class OverlayService extends Service implements PanelView.Host {
     }
 
     private void removeHandles() {
+        closeMenu();
         for (HandleView handle : handles) remove(handle);
         handles.clear();
         if (probe != null) remove(probe);
@@ -409,6 +428,68 @@ public final class OverlayService extends Service implements PanelView.Host {
     // ---- Panel window -------------------------------------------------------------------------
 
     @SuppressLint({"ClickableViewAccessibility", "RtlHardcoded"})
+    /** The swipe menu while a finger is swiping in, or null. */
+    private SwipeMenu menu;
+
+    private void showMenu(View from, boolean onRight, float downY, MotionEvent event) {
+        if (panel != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+        Point size = screen();
+        Rect safe = safeInsets();
+        try {
+            menu = new SwipeMenu(ui(), windows, layout, onRight, downY, size.x, size.y, safe.top, safe.bottom, iconCache);
+            menu.show();
+            if (layout.haptics) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            menu.track(event.getRawX(), event.getRawY(), from);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Swipe menu failed", error);
+            menu = null;
+            openChoice(Layout.STRAIGHT, from, onRight);
+        }
+    }
+
+    private void closeMenu() {
+        if (menu != null) menu.dismiss();
+        menu = null;
+    }
+
+    /** Does what a swipe menu slot holds: opens the panel at a page or All apps, opens an app, or runs a quick tool. */
+    private void openChoice(int slot, View from, boolean onRight) {
+        Layout.Choice choice = layout.choices[slot];
+        if (choice.isNone()) choice = layout.choices[Layout.STRAIGHT];
+        switch (choice.type) {
+            case Layout.Choice.APP:
+                if (layout.haptics && from != null) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                openApp(choice.component, false);
+                break;
+            case Layout.Choice.TOOL: {
+                Tools.Tool tool = Tools.find(choice.tool);
+                if (tool == null) break;
+                if ("brightness".equals(tool.id)) {
+                    state.allApps = false;
+                    openPanel(from, onRight);
+                    if (panel != null && canWriteSettings()) { state.brightness = true; rerender(); }
+                    break;
+                }
+                if (layout.haptics && from != null) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                runTool(tool.id);
+                if (tool.id.equals("flashlight") || tool.id.equals("sound_mode") || tool.id.equals("rotation")
+                        || tool.id.equals("auto_brightness")) {
+                    toast(toolLabel(tool));
+                }
+                break;
+            }
+            case Layout.Choice.ALL_APPS:
+                state.allApps = true;
+                openPanel(from, onRight);
+                break;
+            default:
+                state.allApps = false;
+                state.page = Math.max(0, layout.pageIndex(choice.page));
+                openPanel(from, onRight);
+                break;
+        }
+    }
+
     private void openPanel(View from, boolean onRight) {
         if (panel != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
         if (layout.haptics && from != null) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
@@ -463,7 +544,7 @@ public final class OverlayService extends Service implements PanelView.Host {
             @Override public void onViewDetachedFromWindow(View view) { }
         });
         panel = root;
-        int width = PanelView.cardWidth(this, layout, size.x);
+        int width = PanelView.cardWidth(this, layout, state, size.x);
         root.addView(PanelView.build(ui(), layout, state, size.x, maxGridHeight(size), this, iconCache),
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -532,6 +613,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         panel.addView(PanelView.build(ui(), layout, state, size.x, maxGridHeight(size), this, iconCache),
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         WindowManager.LayoutParams params = (WindowManager.LayoutParams) panel.getLayoutParams();
+        params.width = PanelView.cardWidth(this, layout, state, size.x);
         params.height = measure(panel, params.width);
         Rect safe = safeInsets();
         params.y = Math.max(safe.top + dp(8), Math.min(params.y, size.y - safe.bottom - dp(8) - params.height));
@@ -565,9 +647,15 @@ public final class OverlayService extends Service implements PanelView.Host {
 
     @Override public void close() { closePanel(); }
 
-    @Override public void edit() { open(new Intent(this, MainActivity.class), null, "Edge Panel settings"); }
+    /** Opens settings at the page that's showing, so what you add lands there. */
+    @Override public void edit() {
+        Intent intent = new Intent(this, MainActivity.class);
+        if (!state.allApps && state.page < layout.pages.size()) intent.putExtra(MainActivity.EDIT_PAGE, layout.pages.get(state.page).id);
+        open(intent, null, "Edge Panel settings");
+    }
 
     @Override public void showPage(int page) {
+        state.allApps = false;
         state.page = page;
         state.folder = -1;
         rerender();

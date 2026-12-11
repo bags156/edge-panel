@@ -39,7 +39,9 @@ final class PanelPreferences {
             }
         }
         // First start after updating from version 1: keep the pinned apps in their saved order.
-        Layout migrated = Layout.fromPins(legacyPins(), values.getBoolean(RIGHT, true));
+        // With none, this is a new install: start with the Apps, Widgets and Contacts pages.
+        List<String> pins = legacyPins();
+        Layout migrated = pins.isEmpty() ? Layout.starter() : Layout.fromPins(pins, values.getBoolean(RIGHT, true));
         write(migrated, false);
         return migrated;
     }
