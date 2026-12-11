@@ -25,7 +25,7 @@ import java.util.Map;
 /**
  * The swipe menu: the handle's notch bows out of the edge as one piece, split into up to three
  * sections, and stretches toward the finger as it moves. The section the finger is in lights up.
- * The handle keeps the touch; this window only draws, so it never takes a tap.
+ * The handle keeps the touch; this window only draws.
  */
 final class SwipeMenu {
     private final Context context;
@@ -69,13 +69,20 @@ final class SwipeMenu {
         notch = new Notch(context);
     }
 
+    @android.annotation.SuppressLint("RtlHardcoded") // the physical edge, whatever the language
     void show() {
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        // Only as big as the band, and touchable: Android draws other apps' untouchable overlays
+        // at 80% opacity at most, which let the screen behind show through. The finger stays with
+        // the handle, which the swipe started on, so this window never takes it.
+        int width = dp(SwipeMath.RADIUS + SwipeMath.THICKNESS / 2 + 24 - SwipeMath.OFFSET);
+        int height = dp(2 * (SwipeMath.HALF_HEIGHT + SwipeMath.THICKNESS / 2 + 30));
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, height,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
+        params.gravity = Gravity.TOP | (onRight ? Gravity.RIGHT : Gravity.LEFT);
+        params.y = Math.round(originY - height / 2f);
         if (Build.VERSION.SDK_INT >= 28) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
