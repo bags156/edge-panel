@@ -87,6 +87,14 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input tap $((W - 12)) $((H / 2)); sleep 2
 adb shell input keyevent KEYCODE_BACK
 shoot 10-handle 3
+# Swiping in from the edge, as a person would, should open the panel too (the emulator uses gesture
+# navigation, so Android's Back swipe is watching the same edge).
+adb shell input swipe $((W - 3)) $((H / 2)) $((W - 330)) $((H / 2 + 10)) 220
+shoot 10b-swipe 2
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell input swipe $((W - 3)) $((H / 2)) $((W - 330)) $((H / 2 + 10)) 60
+shoot 10c-fast-swipe 2
+adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # The preview's Tools page and a folder, in the new color.
 adb shell am force-stop "$PKG"; launch; sleep 3

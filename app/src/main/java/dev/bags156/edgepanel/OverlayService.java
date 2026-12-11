@@ -41,6 +41,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -98,6 +99,8 @@ public final class OverlayService extends Service implements PanelView.Host {
 
     private boolean foreground, foregroundPending, stopping;
     private Context themed;
+    /** When Android last took a swipe on the handle as its Back gesture (and the panel opened anyway). */
+    private long swipeTakenAt;
     private AppWidgetHost widgetHost;
     private final Map<String, Drawable> iconCache = new HashMap<>();
     private CameraManager cameras;
@@ -282,7 +285,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         params.setTitle("Edge Panel handle");
         root.setOnClickListener(v -> openPanel(root, onRight));
         root.setOnTouchListener(new View.OnTouchListener() {
-            private float downX, downY;
+            private float downX, downY, inward, across;
             private int startY;
             private boolean opened, dragging, moved;
             private final Runnable hold = () -> {
@@ -295,7 +298,7 @@ public final class OverlayService extends Service implements PanelView.Host {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         downX = event.getRawX(); downY = event.getRawY(); startY = params.y;
-                        opened = false; dragging = false; moved = false;
+                        opened = false; dragging = false; moved = false; inward = 0; across = 0;
                         main.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                         return true;
                     case MotionEvent.ACTION_MOVE:
@@ -308,8 +311,10 @@ public final class OverlayService extends Service implements PanelView.Host {
                             moved = true;
                             main.removeCallbacks(hold);
                         }
-                        float inward = (event.getRawX() - downX) * (onRight ? -1 : 1);
-                        if (!opened && inward > dp(24) && inward > Math.abs(event.getRawY() - downY)) {
+                        inward = (event.getRawX() - downX) * (onRight ? -1 : 1);
+                        across = Math.abs(event.getRawY() - downY);
+                        // Open early, before Android's Back swipe would take over a longer swipe.
+                        if (!opened && inward > slop && inward > across) {
                             opened = true;
                             openPanel(root, onRight);
                         }
@@ -325,6 +330,13 @@ public final class OverlayService extends Service implements PanelView.Host {
                             prefs.save(layout);
                         } else if (event.getActionMasked() == MotionEvent.ACTION_UP && !opened && !moved) {
                             view.performClick();
+                        } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL && !opened
+                                && inward >= 0 && across <= Math.max(slop, inward)) {
+                            // Android took this swipe for its own Back gesture: some phones (OnePlus among
+                            // them) don't leave the handle's stretch of edge alone. Open anyway, and
+                            // don't let the Back that the swipe ends in close the panel straight away.
+                            swipeTakenAt = SystemClock.uptimeMillis();
+                            openPanel(root, onRight);
                         }
                         return true;
                     default:
@@ -517,6 +529,10 @@ public final class OverlayService extends Service implements PanelView.Host {
 
     private void goBack() {
         if (panel == null) return;
+        if (SystemClock.uptimeMillis() - swipeTakenAt < 2000) {
+            swipeTakenAt = 0; // the Back from the swipe that opened the panel
+            return;
+        }
         if (state.folder >= 0) openFolder(-1);
         else closePanel();
     }
