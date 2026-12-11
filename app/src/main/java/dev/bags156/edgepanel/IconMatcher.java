@@ -17,18 +17,24 @@ import java.util.List;
  */
 final class IconMatcher {
     static final int GRID = 6;
+    /** A finer grid that tells apart icons sharing a background (white circles with different logos). */
+    static final int FINE = 16;
     /** Screenshots are scaled to this width first; icons are then roughly 20–80 pixels. */
     static final int WORK_WIDTH = 360;
     private static final int MIN_SIZE = 18, MAX_SIZE = 84;
     private static final double SCALE_STEP = 1.09;
-    /** Average color difference (0–255 per channel) accepted as the same icon. */
+    /** Average color difference (0–255 per channel) on the coarse grid for a spot worth a closer look. */
     static final double ACCEPT = 26;
+    /** Average color difference on the fine grid accepted as the same icon. */
+    static final double ACCEPT_FINE = 24;
 
     /** An icon's summary: per cell, the average red, green and blue, and how much of the cell the icon covers. */
     static final class Signature {
         final float[] rgb = new float[GRID * GRID * 3];
         final float[] spread = new float[GRID * GRID];
         final float[] weight = new float[GRID * GRID];
+        final float[] fine = new float[FINE * FINE * 3];
+        final float[] fineWeight = new float[FINE * FINE];
         final float meanR, meanG, meanB;
 
         Signature(float[] rgb, float[] spread, float[] weight) {
@@ -79,7 +85,27 @@ final class IconMatcher {
                 }
             }
         }
-        return new Signature(rgb, spread, weight);
+        Signature signature = new Signature(rgb, spread, weight);
+        for (int cy = 0; cy < FINE; cy++) {
+            for (int cx = 0; cx < FINE; cx++) {
+                int x0 = cx * size / FINE, x1 = (cx + 1) * size / FINE, y0 = cy * size / FINE, y1 = (cy + 1) * size / FINE;
+                double r = 0, g = 0, b = 0, a = 0;
+                for (int y = y0; y < y1; y++) {
+                    for (int x = x0; x < x1; x++) {
+                        int p = argb[y * size + x];
+                        double alpha = (p >>> 24) / 255.0;
+                        r += ((p >> 16) & 0xff) * alpha; g += ((p >> 8) & 0xff) * alpha; b += (p & 0xff) * alpha; a += alpha;
+                    }
+                }
+                int cell = cy * FINE + cx;
+                float cover = (float) (a / Math.max(1, (x1 - x0) * (y1 - y0)));
+                signature.fineWeight[cell] = cover < 0.9f ? 0 : 1;
+                if (a > 0) {
+                    signature.fine[cell * 3] = (float) (r / a); signature.fine[cell * 3 + 1] = (float) (g / a); signature.fine[cell * 3 + 2] = (float) (b / a);
+                }
+            }
+        }
+        return signature;
     }
 
     /** Summed-area tables of a picture, so any square's average color is four lookups. */
@@ -136,8 +162,8 @@ final class IconMatcher {
                     double variance = table.sum(table.color2, x, y, x + size, y + size) / n - (mr0 * mr0 + mg0 * mg0 + mb0 * mb0);
                     if (variance < 300) continue;
                     describe(table, x, y, size, window);
-                    int best = -1;
-                    double bestDistance = Double.MAX_VALUE;
+                    int best = -1, next = -1, third = -1;
+                    double bestDistance = Double.MAX_VALUE, nextDistance = Double.MAX_VALUE, thirdDistance = Double.MAX_VALUE;
                     float mr = 0, mg = 0, mb = 0;
                     for (int i = 0; i < GRID * GRID; i++) { mr += window[i * 4]; mg += window[i * 4 + 1]; mb += window[i * 4 + 2]; }
                     mr /= GRID * GRID; mg /= GRID * GRID; mb /= GRID * GRID;
@@ -145,11 +171,21 @@ final class IconMatcher {
                         Signature icon = icons.get(i);
                         // Cheap first look: the overall color must be close before comparing cell by cell.
                         if (Math.abs(icon.meanR - mr) + Math.abs(icon.meanG - mg) + Math.abs(icon.meanB - mb) > 150) continue;
-                        double d = distance(icon, window, bestDistance);
-                        if (d < bestDistance) { bestDistance = d; best = i; }
+                        double d = distance(icon, window, thirdDistance);
+                        if (d < bestDistance) {
+                            third = next; thirdDistance = nextDistance; next = best; nextDistance = bestDistance; best = i; bestDistance = d;
+                        } else if (d < nextDistance) {
+                            third = next; thirdDistance = nextDistance; next = i; nextDistance = d;
+                        } else if (d < thirdDistance) {
+                            third = i; thirdDistance = d;
+                        }
                     }
-                    // A loose first pass: the scan's spots can sit a few pixels off the real icon.
-                    if (best >= 0 && bestDistance <= ACCEPT * 1.8) coarse.add(new Match(best, x, y, size, bestDistance));
+                    // A loose first pass: the scan's spots can sit a few pixels off the real icon, and icons
+                    // that share a background look alike here, so the closest three all get a closer look.
+                    double loose = ACCEPT * 1.8;
+                    if (best >= 0 && bestDistance <= loose) coarse.add(new Match(best, x, y, size, bestDistance));
+                    if (next >= 0 && nextDistance <= loose) coarse.add(new Match(next, x, y, size, nextDistance));
+                    if (third >= 0 && thirdDistance <= loose) coarse.add(new Match(third, x, y, size, thirdDistance));
                 }
             }
         }
@@ -166,22 +202,41 @@ final class IconMatcher {
                 if (m.size > promising.get(same).size && m.distance <= bestFit.get(same) + 4) promising.set(same, m);
                 continue;
             }
-            if (perApp[m.app] >= 4 || promising.size() >= 400) continue;
+            if (perApp[m.app] >= 4 || promising.size() >= 800) continue;
             perApp[m.app]++;
             promising.add(m);
             bestFit.add(m.distance);
         }
         List<Match> refined = new ArrayList<>();
+        float[] fine = new float[FINE * FINE * 3];
         for (Match m : promising) {
             Match lined = refine(table, icons.get(m.app), m, window);
             if (lined.distance > ACCEPT) continue;
+            // The fine grid decides: this app's icon must fit clearly better than any other close one.
+            // Line up on the fine grid too: a pixel or two either way, and a pixel bigger or smaller.
+            double own = Double.MAX_VALUE;
+            int bx = lined.x, by = lined.y, bs = lined.size;
+            for (int size = lined.size - 2; size <= lined.size + 2; size++) {
+                for (int dy = -2; dy <= 2; dy++) {
+                    for (int dx = -2; dx <= 2; dx++) {
+                        int x = lined.x + dx, y = lined.y + dy;
+                        if (size < 8 || x < 0 || y < 0 || x + size > width || y + size > height) continue;
+                        describeFine(table, x, y, size, fine);
+                        double d = fineDistance(icons.get(m.app), fine);
+                        if (d < own) { own = d; bx = x; by = y; bs = size; }
+                    }
+                }
+            }
+            if (own > ACCEPT_FINE) continue;
+            lined = new Match(m.app, bx, by, bs, lined.distance);
+            describeFine(table, bx, by, bs, fine);
             describe(table, lined.x, lined.y, lined.size, window);
             double second = Double.MAX_VALUE;
             for (int i = 0; i < icons.size(); i++) {
-                if (i == m.app) continue;
-                second = Math.min(second, distance(icons.get(i), window, second));
+                if (i == m.app || distance(icons.get(i), window, lined.distance * 3 + 20) == Double.MAX_VALUE) continue;
+                second = Math.min(second, fineDistance(icons.get(i), fine));
             }
-            if (second == Double.MAX_VALUE || lined.distance <= second * 0.85) refined.add(lined);
+            if (second == Double.MAX_VALUE || own <= second * 0.8) refined.add(new Match(m.app, lined.x, lined.y, lined.size, own));
         }
         return choose(refined);
     }
@@ -229,6 +284,31 @@ final class IconMatcher {
             }
         }
         return best;
+    }
+
+    private static void describeFine(Table table, int x, int y, int size, float[] out) {
+        for (int cy = 0; cy < FINE; cy++) {
+            int y0 = y + cy * size / FINE, y1 = Math.max(y0 + 1, y + (cy + 1) * size / FINE);
+            for (int cx = 0; cx < FINE; cx++) {
+                int x0 = x + cx * size / FINE, x1 = Math.max(x0 + 1, x + (cx + 1) * size / FINE);
+                int area = (x1 - x0) * (y1 - y0), cell = (cy * FINE + cx) * 3;
+                out[cell] = table.sum(table.r, x0, y0, x1, y1) / (float) area;
+                out[cell + 1] = table.sum(table.g, x0, y0, x1, y1) / (float) area;
+                out[cell + 2] = table.sum(table.b, x0, y0, x1, y1) / (float) area;
+            }
+        }
+    }
+
+    /** Average color difference per channel over the cells the icon fully covers, on the fine grid. */
+    static double fineDistance(Signature icon, float[] fine) {
+        double total = 0, weights = 0;
+        for (int i = 0; i < FINE * FINE; i++) {
+            if (icon.fineWeight[i] == 0) continue;
+            total += Math.abs(icon.fine[i * 3] - fine[i * 3]) + Math.abs(icon.fine[i * 3 + 1] - fine[i * 3 + 1])
+                    + Math.abs(icon.fine[i * 3 + 2] - fine[i * 3 + 2]);
+            weights++;
+        }
+        return weights == 0 ? Double.MAX_VALUE : total / weights / 3;
     }
 
     /** Each cell's average red, green, blue and its detail (spread of brightness), four values per cell. */

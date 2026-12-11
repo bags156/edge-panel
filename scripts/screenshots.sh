@@ -68,10 +68,15 @@ tap_text "Choose from everything installed."
 shoot 08-app-picker 3
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
-# The real panel over the home screen, and the handle on its own.
-adb shell input keyevent KEYCODE_HOME; sleep 2
+# The real panel over the home screen: turn it on, go home, and tap the handle as a person would.
 launch -a dev.bags156.edgepanel.SHOW_PANEL
-shoot 09-panel 4
+sleep 3
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 1
+SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+W=${SIZE%x*}; H=${SIZE#*x}
+adb shell input tap $((W - 12)) $((H / 2))
+shoot 09-panel 3
 adb shell input keyevent KEYCODE_BACK
 shoot 10-handle 3
 

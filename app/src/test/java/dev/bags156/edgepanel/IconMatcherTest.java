@@ -142,4 +142,33 @@ public class IconMatcherTest {
         for (IconMatcher.Match m : IconMatcher.find(small, IconMatcher.WORK_WIDTH, smallHeight, signatures(installed))) apps.add(m.app);
         assertEquals(placed, apps);
     }
+
+    /** Many real icons are a white circle with a small logo in the middle; only the logo tells them apart. */
+    private static int[] whiteIcon(Random random) {
+        int[] pixels = new int[ICON * ICON];
+        int color = 0xff000000 | random.nextInt(0xffffff);
+        int w = 14 + random.nextInt(22), h = 14 + random.nextInt(22), cx = 34 + random.nextInt(28), cy = 34 + random.nextInt(28);
+        for (int y = 0; y < ICON; y++) {
+            for (int x = 0; x < ICON; x++) {
+                if (Math.hypot(x + 0.5 - ICON / 2.0, y + 0.5 - ICON / 2.0) > ICON / 2.0 - 1) continue;
+                boolean logo = Math.abs(x - cx) < w / 2 && Math.abs(y - cy) < h / 2;
+                pixels[y * ICON + x] = logo ? color : 0xfff8f9fa;
+            }
+        }
+        return pixels;
+    }
+
+    @Test public void tellsApartWhiteIconsByTheirLogos() {
+        Random random = new Random(13);
+        List<int[]> installed = new ArrayList<>();
+        for (int i = 0; i < 40; i++) installed.add(whiteIcon(random));
+        int width = 360, height = 780;
+        int[] screen = new int[width * height];
+        java.util.Arrays.fill(screen, 0xff000000);
+        List<Integer> placed = Arrays.asList(5, 22, 13, 37, 0, 29, 8, 16, 33);
+        for (int i = 0; i < placed.size(); i++) draw(screen, width, installed.get(placed.get(i)), 140 + (i % 3) * 70, 190 + (i / 3) * 78, 45);
+        List<Integer> apps = new ArrayList<>();
+        for (IconMatcher.Match m : IconMatcher.find(screen, width, height, signatures(installed))) apps.add(m.app);
+        assertEquals(placed, apps);
+    }
 }
