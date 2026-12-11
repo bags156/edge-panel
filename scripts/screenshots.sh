@@ -153,6 +153,21 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input swipe $((W - 6)) $((H / 2)) $((W - $(dp 60))) $((H / 2 + $(dp 70))) 90
 shoot 16c-flick-down 2
 adb shell input keyevent KEYCODE_HOME; sleep 2
+# A short recording of the menu moving: in, up to Widgets, down to Contacts, let go.
+adb shell screenrecord --time-limit 7 --bit-rate 6000000 /sdcard/menu.mp4 &
+RECORDING=$!
+sleep 1
+adb shell input motionevent DOWN $((W - 8)) $((H / 2))
+for step in 16 32 48 64; do adb shell input motionevent MOVE $((W - $(dp $step))) $((H / 2)); done
+sleep 0.6
+for step in 20 40 60 80 100; do adb shell input motionevent MOVE $((W - $(dp 56))) $((H / 2 - $(dp $step))); done
+sleep 0.8
+for step in 60 20 -20 -60 -100; do adb shell input motionevent MOVE $((W - $(dp 56))) $((H / 2 - $(dp $step))); done
+sleep 0.8
+adb shell input motionevent UP $((W - $(dp 56))) $((H / 2 + $(dp 100)))
+wait $RECORDING || true
+adb pull /sdcard/menu.mp4 "$OUT/menu.mp4" || true
+adb shell input keyevent KEYCODE_HOME; sleep 2
 # Out to a bubble and back to the edge: nothing opens.
 adb shell input motionevent DOWN $((W - 8)) $((H / 2))
 adb shell input motionevent MOVE $((W - $(dp 40))) $((H / 2))
