@@ -77,5 +77,10 @@ final class Style {
         return view;
     }
 
+    /** Marks a title as a heading for TalkBack (Android 9 and newer). */
+    static void heading(android.view.View view) {
+        if (android.os.Build.VERSION.SDK_INT >= 28) view.setAccessibilityHeading(true);
+    }
+
     private Style() {}
 }

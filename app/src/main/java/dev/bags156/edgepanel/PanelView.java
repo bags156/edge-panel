@@ -190,7 +190,7 @@ final class PanelView {
         TextView title = Style.text(c, text, 20, Color.WHITE, true);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setAccessibilityHeading(true);
+        Style.heading(title);
         return title;
     }
 

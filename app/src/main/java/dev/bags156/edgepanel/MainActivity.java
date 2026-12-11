@@ -1675,7 +1675,7 @@ public final class MainActivity extends Activity {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(dp(6), 0, 0, 0);
-        name.setAccessibilityHeading(true);
+        Style.heading(name);
         bar.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         return bar;
     }
