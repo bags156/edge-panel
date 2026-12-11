@@ -21,7 +21,7 @@ final class Layout {
     static final String DEFAULT_COLOR = "#A8C7FA";
     static final String BLACK = "black", DARK = "dark";
     /** Version 2 is the slim, Message Center style handle. Layouts saved before it get the new look once. */
-    static final int STYLE = 2;
+    static final int STYLE = 3;
     static final Pattern COMPONENT = Pattern.compile("[\\p{L}\\p{N}_.$]+/[\\p{L}\\p{N}_.$]+");
     private static final Pattern NUMBER = Pattern.compile("[0-9+*#(),;. \\-]{1,64}");
     private static final Pattern COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
@@ -36,8 +36,8 @@ final class Layout {
     boolean hideInFullscreen;
     boolean hideWithKeyboard;
     boolean haptics = true;
-    int columns = 3;
-    int iconSize = 52;         // dp
+    int columns = 4;
+    int iconSize = 44;         // dp: four across and six down shows 24 apps at once
     boolean labels = true;
     String background = BLACK;
     boolean autoStart = true;
@@ -248,18 +248,23 @@ final class Layout {
         }
         if (json.has("panel")) {
             JSONObject panel = object(json, "panel");
-            layout.columns = number(panel, "columns", 1, 5, 3);
-            layout.iconSize = number(panel, "iconSize", 32, 72, 52);
+            layout.columns = number(panel, "columns", 1, 5, 4);
+            layout.iconSize = number(panel, "iconSize", 32, 72, 44);
             layout.labels = flag(panel, "labels", true);
             layout.background = panel.has("background") ? text(panel, "background", 10) : BLACK;
             if (!BLACK.equals(layout.background) && !DARK.equals(layout.background)) throw invalid("panel background");
         }
-        if (number(json, "style", 1, 99, 1) < STYLE) {
+        int style = number(json, "style", 1, 99, 1);
+        if (style < 2) {
             // Saved by 0.4.0: anything still at that version's defaults moves to the new, slimmer look.
             if (layout.handleWidth == 14 && layout.handleHeight == 112) { layout.handleWidth = 5; layout.handleHeight = 64; }
             if ("#93C5FD".equalsIgnoreCase(layout.handleColor)) layout.handleColor = DEFAULT_COLOR;
             if (layout.handleOpacity == 100) layout.handleOpacity = 80;
-            if (layout.iconSize == 56) layout.iconSize = 52;
+        }
+        if (style < 3) {
+            // 0.5.0's three big icons across were too big: move to four across with smaller icons.
+            if (layout.columns == 3) layout.columns = 4;
+            if (layout.iconSize > 44) layout.iconSize = 44;
         }
         JSONArray pageArray = json.getJSONArray("pages");
         if (pageArray.length() > MAX_PAGES) throw invalid("number of pages");

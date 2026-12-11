@@ -159,7 +159,7 @@ public final class MainActivity extends Activity {
     // ---- Screens ------------------------------------------------------------------------------
 
     private void render() {
-        layout = prefs.layout();
+        reload();
         if (pageIndex >= layout.pages.size()) {
             pageIndex = 0;
             if (screen == PAGE || screen == FOLDER) screen = HOME;
@@ -266,13 +266,13 @@ public final class MainActivity extends Activity {
         LinearLayout behavior = group("Behavior");
         toggle(behavior, R.drawable.ic_rotate, Style.GREEN, "Start after a restart or update",
                 "Only if it was on. On ColorOS, also allow auto launch in battery settings.", layout.autoStart,
-                value -> { layout.autoStart = value; prefs.save(layout); });
+                value -> { layout.autoStart = value; persist(); });
         toggle(behavior, R.drawable.ic_fullscreen, Style.ORANGE, "Hide in full-screen apps", "Videos and games. Experimental.",
-                layout.hideInFullscreen, value -> { layout.hideInFullscreen = value; prefs.save(layout); });
+                layout.hideInFullscreen, value -> { layout.hideInFullscreen = value; persist(); });
         toggle(behavior, R.drawable.ic_keyboard, Style.ORANGE, "Hide while typing", "Experimental.",
-                layout.hideWithKeyboard, value -> { layout.hideWithKeyboard = value; prefs.save(layout); });
+                layout.hideWithKeyboard, value -> { layout.hideWithKeyboard = value; persist(); });
         toggle(behavior, R.drawable.ic_vibrate, Style.PINK, "Vibrate when it opens", null,
-                layout.haptics, value -> { layout.haptics = value; prefs.save(layout); });
+                layout.haptics, value -> { layout.haptics = value; persist(); });
 
         LinearLayout permissions = group("Permissions");
         row(permissions, R.drawable.ic_accessibility, Style.BLUE, "Accessibility",
@@ -382,7 +382,7 @@ public final class MainActivity extends Activity {
         segmented(panel, "Columns", new String[] {"1", "2", "3", "4", "5"}, new String[] {"1", "2", "3", "4", "5"},
                 String.valueOf(layout.columns), value -> { layout.columns = Integer.parseInt(value); save(); });
         slider(panel, "Icon size", " dp", 32, 72, layout.iconSize, value -> layout.iconSize = value);
-        toggle(panel, 0, 0, "Names under icons", null, layout.labels, value -> { layout.labels = value; prefs.save(layout); refreshStage(); });
+        toggle(panel, 0, 0, "Names under icons", null, layout.labels, value -> { layout.labels = value; persist(); refreshStage(); });
         segmented(panel, "Background", new String[] {"Black", "Dark gray"}, new String[] {Layout.BLACK, Layout.DARK},
                 layout.background, value -> { layout.background = value; save(); });
 
@@ -447,8 +447,25 @@ public final class MainActivity extends Activity {
     }
 
     private void save() {
-        prefs.save(layout);
+        persist();
         render();
+    }
+
+    /**
+     * Reads the saved layout, but keeps the one in memory when nothing else has changed it. Open
+     * sheets hold on to its pages and folders, so replacing it under them (when the screen came back
+     * after a photo picker or another app, say) made their Save change a copy that was never stored.
+     */
+    private void reload() {
+        String stored = prefs.values.getString(PanelPreferences.LAYOUT, null);
+        if (layout != null && stored != null && stored.equals(loadedLayout)) return;
+        layout = prefs.layout();
+        loadedLayout = prefs.values.getString(PanelPreferences.LAYOUT, null);
+    }
+
+    private void persist() {
+        prefs.save(layout);
+        loadedLayout = prefs.values.getString(PanelPreferences.LAYOUT, null);
     }
 
     private void movePage(int delta) {
@@ -505,7 +522,7 @@ public final class MainActivity extends Activity {
             @Override public View widget(Layout.Item item, int w) { return null; }
             @Override public View brightness() { return null; }
         };
-        LinearLayout card = PanelView.build(this, layout, stageState, screenWidth, Math.round(screenHeight * 0.5f), host, icons);
+        LinearLayout card = PanelView.build(this, layout, stageState, screenWidth, Math.round(screenHeight * 0.68f), host, icons);
         int cardWidth = PanelView.cardWidth(this, layout, screenWidth);
         card.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int cardHeight = card.getMeasuredHeight();
@@ -751,6 +768,7 @@ public final class MainActivity extends Activity {
             items.clear();
             items.addAll(updated);
             save();
+            toast("Saved: " + picked.size() + (picked.size() == 1 ? " app" : " apps"));
         });
     }
 
@@ -890,6 +908,8 @@ public final class MainActivity extends Activity {
     }
 
     private boolean diagnose;
+    /** The stored layout text that {@link #layout} matches. */
+    private String loadedLayout;
 
     private void findAppsIn(Uri picture) {
         LinearLayout content = sheetContent("Looking for your apps…");
@@ -924,12 +944,6 @@ public final class MainActivity extends Activity {
                     signatures.add(IconMatcher.sign(iconPixels, 96));
                     if (diagnose) saveForDiagnosis(drawn, entry.label);
                 }
-                if (diagnose) {
-                    double[] closest = IconMatcher.closest(pixels, size[0][0], size[0][1], signatures);
-                    for (int i = 0; i < entries.size(); i++) {
-                        android.util.Log.i("EdgePanel", String.format(Locale.ROOT, "closest %-14s %.1f", entries.get(i).label, closest[i]));
-                    }
-                }
                 long started = System.nanoTime();
                 for (IconMatcher.Match match : IconMatcher.find(pixels, size[0][0], size[0][1], signatures)) {
                     found.add(entries.get(match.app).component);
@@ -948,7 +962,7 @@ public final class MainActivity extends Activity {
                     toast("Couldn't read that picture");
                     return;
                 }
-                layout = prefs.layout();
+                reload();
                 int page = Math.min(importPage, layout.pages.size() - 1);
                 List<Layout.Item> items = layout.pages.get(page).items;
                 Set<String> present = new HashSet<>();
@@ -1397,7 +1411,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        layout = prefs.layout();
+        reload();
         if (request == BIND_WIDGET) {
             if (result == RESULT_OK) configureWidget(); else releasePendingWidget();
             return;
@@ -1690,7 +1704,7 @@ public final class MainActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
             @Override public void onStopTrackingTouch(SeekBar seekBar) {
                 change.accept(seekBar.getProgress());
-                prefs.save(layout);
+                persist();
             }
         });
         row.addView(bar);
