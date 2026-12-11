@@ -8,13 +8,37 @@ android {
         applicationId 'dev.bags156.edgepanel'
         minSdk 26
         targetSdk 36
-        versionCode 2
-        versionName '0.2.0'
+        versionCode 3
+        versionName '0.3.0'
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    signingConfigs {
+        release {
+            def keystore = System.getenv('EDGE_PANEL_KEYSTORE_FILE')
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('EDGE_PANEL_KEYSTORE_PASSWORD')
+                keyAlias 'edge-panel'
+                keyPassword System.getenv('EDGE_PANEL_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.release }
+    }
+}
+
+// Release builds must never silently fall back to an unsigned or temporary debug APK.
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doFirst {
+        if (!System.getenv('EDGE_PANEL_KEYSTORE_FILE') || !System.getenv('EDGE_PANEL_KEYSTORE_PASSWORD')) {
+            throw new GradleException('Release signing is not configured. See docs/OBTAINIUM.md.')
+        }
     }
 }
 

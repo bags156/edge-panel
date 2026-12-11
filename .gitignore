@@ -5,4 +5,8 @@ local.properties
 *.iml
 *.jks
 *.keystore
+*.p12
+.signing/
+dist/
+__pycache__/
 .DS_Store

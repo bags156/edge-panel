@@ -39,3 +39,16 @@ No emulator or physical phone test has been performed. Build success is not evid
 
 The JVM tests use the reference `org.json` test dependency. The file picker, confirmation UI, actual Android JSON
 implementation, and saved-preference behavior still require the device acceptance checks.
+
+## Obtainium release preparation — version 0.3.0
+
+- Five Python release-check tests passed, covering version/tag agreement, certificate validation, a single APK
+  signer, and update identity/version compatibility.
+- All nine Android JVM backup tests, debug/release APK builds, and debug/release lint checks passed locally.
+- Signed release packaging was exercised with a **throwaway test key**, including direct APK output,
+  checksum generation, metadata validation, and an increasing-version update fixture.
+- Signing setup was run twice with the same test files; it preserved the key and certificate.
+- A release build without signing credentials was confirmed to fail instead of producing an unsigned release.
+
+The permanent signing key and repository signing secrets still need one-time setup before the first real
+Obtainium release can be published. No APK signed with the throwaway test key is a release.

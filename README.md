@@ -20,6 +20,9 @@ Phone behavior still needs device testing. This is not yet a complete replacemen
 
 ## Build and try it
 
+For installation and updates through Obtainium, see [Obtainium setup](docs/OBTAINIUM.md).
+The **Obtainium release** workflow publishes one permanent-key-signed APK per version after the one-time signing setup.
+
 Requires Android 8.0 or newer (API 26+). This baseline compiles and targets API 36.
 
 1. Install [Android Studio](https://developer.android.com/studio), then open this repository.
@@ -68,7 +71,8 @@ This preserves local pins. Back up your signing key before relying on the app lo
 GitHub Actions also builds a debug APK for testing. Hosted runners create temporary debug signing keys,
 so APKs from different runs may not update one another or your locally built app.
 Do not uninstall your everyday copy just to test an incompatible APK: uninstalling erases its local pins.
-A stable release-signing workflow is an early roadmap item; no signing secrets are included here.
+Obtainium uses the separate permanent-key-signed release workflow described in `docs/OBTAINIUM.md`.
+Its two signing secrets must be configured before the first release. No private key or password is committed here.
 
 ## Current limits
 

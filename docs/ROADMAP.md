@@ -7,6 +7,8 @@
 - [ ] Complete `DEVICE_TESTS.md` on that phone.
 - [ ] Adjust the edge gesture if it conflicts with system navigation.
 - [ ] Set up stable release signing so updates preserve saved pins.
+- [x] Add an Obtainium release workflow with direct APK assets and certificate/version checks.
+- [ ] Configure the permanent signing key and publish the first Obtainium release.
 - [x] Add settings export/import with a restore preview, validation, and ordered-pin preservation.
 - [ ] Add explicit, opt-in startup after reboot with version-specific Android checks.
 
