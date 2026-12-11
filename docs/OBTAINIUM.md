@@ -26,9 +26,7 @@ Add this source URL:
 Keep **Track-only** off and pre-release/draft inclusion off. There is one universal APK per release, so no
 CPU-architecture filter is needed. If you set an APK filename filter, use `^edge-panel\.apk$`.
 
-The repository is private. In Obtainium's GitHub token setting, use a fine-grained GitHub token restricted to
-`bags156/edge-panel` with **Contents: read-only** (Metadata read access is included automatically).
-Enter this token directly into Obtainium; do not put it in an app URL, Git, an import link, or a bug report.
+The repository is public, so Obtainium needs no GitHub token for it.
 The source URL above needs no query parameters and stays the same across releases.
 
 ## Moving from an earlier test APK
