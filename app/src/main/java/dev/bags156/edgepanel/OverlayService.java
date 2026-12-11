@@ -335,7 +335,9 @@ public final class OverlayService extends Service implements PanelView.Host {
                             // Let go on a bubble to open it; a quick swipe opens straight in; back at the edge, nothing.
                             boolean taken = event.getActionMasked() == MotionEvent.ACTION_CANCEL;
                             int slot = taken ? menu.slot() : menu.track(event.getRawX(), event.getRawY(), root);
-                            closeMenu();
+                            // The chosen section (straight in, for a quick swipe) pops; a cancel tucks it all away.
+                            menu.leave(slot == SwipeMath.CANCEL ? SwipeMath.NONE : slot >= 0 ? slot : Layout.STRAIGHT, root);
+                            menu = null;
                             if (slot == SwipeMath.CANCEL) return true;
                             if (taken) swipeTakenAt = SystemClock.uptimeMillis();
                             openChoice(slot >= 0 ? slot : Layout.STRAIGHT, root, onRight);

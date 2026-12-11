@@ -174,3 +174,12 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   matching the directions, sliding along the edge not counting, cancelling back at the start, empty slots. Ran
   locally and in CI with the other unit tests, assemble and lint.
 - Emulator: quick 90 ms flicks up-and-in and down-and-in open Widgets and Contacts.
+
+## Whimsy — version 0.7.0
+
+- The menu's motion runs on springs: sections unfurl in turn with a bounce, the chosen one springs out with an accent
+  glow and a hopping, wobbling icon while the others lean back, the band sways after the finger, and letting go pops
+  the choice with a ring and sparks (and a confirm buzz) as the rest tuck away. Soft shadows replace the gray rim. The
+  panel slides in with a slight overshoot.
+- Picking is unchanged (`SwipeMathTest`). Unit tests, assemble and lint passed in CI; the emulator checks for aimed and
+  held swipes, cancel, and opening choices still pass, with screenshots of the band mid-swipe.
