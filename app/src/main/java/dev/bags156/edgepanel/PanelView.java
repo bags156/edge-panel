@@ -47,7 +47,7 @@ final class PanelView {
     }
 
     static int cellWidth(Context c, Layout layout, int screenWidth) {
-        int cell = Style.dp(c, layout.iconSize + (layout.labels ? 28 : 18));
+        int cell = Style.dp(c, layout.iconSize + (layout.labels ? 24 : 14));
         int widest = Math.min(Style.dp(c, 440), screenWidth - Style.dp(c, 48)) - Style.dp(c, 12);
         return Math.max(Style.dp(c, 40), Math.min(cell, widest / layout.columns));
     }
@@ -232,17 +232,17 @@ final class PanelView {
         LinearLayout cell = new LinearLayout(c);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
-        cell.setPadding(dp(c, 2), dp(c, 8), dp(c, 2), dp(c, 6));
+        cell.setPadding(dp(c, 2), dp(c, 6), dp(c, 2), dp(c, 4));
         cell.setBackground(Style.pressable(0, dp(c, 16)));
         ImageView icon = new ImageView(c);
         icon.setImageDrawable(visual.icon);
         cell.addView(icon, new LinearLayout.LayoutParams(dp(c, layout.iconSize), dp(c, layout.iconSize)));
         if (layout.labels) {
-            TextView name = Style.text(c, visual.label, 12, Style.TEXT, false);
+            TextView name = Style.text(c, visual.label, 11, Style.TEXT, false);
             name.setSingleLine(true);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             name.setGravity(Gravity.CENTER);
-            name.setPadding(0, dp(c, 6), 0, 0);
+            name.setPadding(0, dp(c, 4), 0, 0);
             cell.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
         cell.setContentDescription(visual.label);

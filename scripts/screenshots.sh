@@ -44,6 +44,29 @@ PY
   if [ -n "$point" ]; then adb shell input tap $point; else echo "text not found: $1"; fi
 }
 
+# Taps the element whose content description is exactly $1 (rows in the app picker).
+tap_desc() {
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml > ui.xml
+  local point
+  point=$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    nodes = list(ET.parse("ui.xml").iter("node"))
+except ET.ParseError:
+    nodes = []
+for node in nodes:
+    if node.get("content-desc") == sys.argv[1]:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+PY
+)
+  if [ -n "$point" ]; then adb shell input tap $point; else echo "description not found: $1"; fi
+}
+
+saved_layout() { adb shell "run-as $PKG cat shared_prefs/panel.xml" > "$OUT/$1.txt" 2>&1 || true; }
+
 launch() { adb shell am start -W -n "$PKG/.MainActivity" "$@" > /dev/null; }
 
 # Settings with a sample layout.
@@ -66,7 +89,13 @@ shoot 07-page 4
 scroll_down; sleep 1
 tap_text "Choose from everything installed."
 shoot 08-app-picker 3
-adb shell input keyevent KEYCODE_BACK; sleep 1
+# Choose two more apps and save: they must be stored and listed on the page.
+tap_desc "Google"; sleep 1
+tap_desc "Maps"; sleep 1
+shoot 08a-picker-chosen 1
+tap_text "Save"
+shoot 08b-page-after-save 2
+saved_layout layout-after-choose
 
 # The real panel over the home screen: turn it on, go home, and tap the handle as a person would.
 launch -a dev.bags156.edgepanel.SHOW_PANEL
@@ -94,6 +123,9 @@ shoot 10b-swipe 2
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input swipe $((W - 3)) $((H / 2)) $((W - 330)) $((H / 2 + 10)) 60
 shoot 10c-fast-swipe 2
+# A tap beside the panel closes it.
+adb shell input tap $((W / 5)) $((H / 4))
+shoot 10d-tap-away 2
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # The preview's Tools page and a folder, in the new color.
@@ -112,6 +144,9 @@ adb shell "run-as $PKG ls -l files" || true
 adb shell am force-stop "$PKG"
 launch -a dev.bags156.edgepanel.TEST_IMPORT
 shoot 13-import-found 12
+tap_text "Save"
+shoot 13b-import-saved 2
+saved_layout layout-after-import
 mkdir -p "$OUT/icons"
 for f in $(adb shell run-as "$PKG" ls files/icons 2>/dev/null | tr -d '\r'); do
   adb exec-out run-as "$PKG" cat "files/icons/$f" > "$OUT/icons/$f"

@@ -81,7 +81,8 @@ public class LayoutTest {
     @Test public void missingSettingsUseDefaults() throws Exception {
         Layout loaded = Layout.fromJson(new JSONObject().put("pages", new org.json.JSONArray()), true);
         assertEquals(Layout.RIGHT, loaded.edge);
-        assertEquals(3, loaded.columns);
+        assertEquals(4, loaded.columns);
+        assertEquals(44, loaded.iconSize);
         assertEquals(5, loaded.handleWidth);
         assertEquals(Layout.BLACK, loaded.background);
         assertTrue(loaded.autoStart);
@@ -98,7 +99,7 @@ public class LayoutTest {
         assertEquals(64, moved.handleHeight);
         assertEquals(Layout.DEFAULT_COLOR, moved.handleColor);
         assertEquals(80, moved.handleOpacity);
-        assertEquals(52, moved.iconSize);
+        assertEquals(44, moved.iconSize);
         assertEquals(Layout.BLACK, moved.background);
         JSONObject chosen = full().toJson(true);
         chosen.remove("style");
@@ -106,8 +107,27 @@ public class LayoutTest {
         assertEquals(20, kept.handleWidth);
         assertEquals("#FCD34D", kept.handleColor);
         assertEquals(0, kept.handleOpacity);
-        assertEquals(48, kept.iconSize);
+        assertEquals(44, kept.iconSize); // every icon bigger than 44 dp shrinks, chosen or not
+        assertEquals(4, kept.columns);
         assertEquals(Layout.STYLE, kept.toJson(true).getInt("style"));
+    }
+
+    @Test public void layoutsFrom050FitTwentyFourApps() throws Exception {
+        JSONObject old = full().toJson(true).put("style", 2);
+        old.getJSONObject("panel").put("columns", 3).put("iconSize", 52);
+        Layout moved = Layout.fromJson(old, true);
+        assertEquals(4, moved.columns);
+        assertEquals(44, moved.iconSize);
+        JSONObject chosen = full().toJson(true).put("style", 2);
+        chosen.getJSONObject("panel").put("columns", 5).put("iconSize", 40);
+        Layout kept = Layout.fromJson(chosen, true);
+        assertEquals(5, kept.columns);
+        assertEquals(40, kept.iconSize);
+        JSONObject current = full().toJson(true);
+        current.getJSONObject("panel").put("columns", 3).put("iconSize", 60);
+        Layout same = Layout.fromJson(current, true);
+        assertEquals(3, same.columns);
+        assertEquals(60, same.iconSize);
     }
 
     @Test public void pinsFromVersion1KeepTheirOrder() {

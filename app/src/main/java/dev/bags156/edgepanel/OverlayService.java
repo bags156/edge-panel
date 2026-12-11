@@ -408,7 +408,7 @@ public final class OverlayService extends Service implements PanelView.Host {
 
     // ---- Panel window -------------------------------------------------------------------------
 
-    @SuppressLint("RtlHardcoded")
+    @SuppressLint({"ClickableViewAccessibility", "RtlHardcoded"})
     private void openPanel(View from, boolean onRight) {
         if (panel != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
         if (layout.haptics && from != null) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
@@ -438,6 +438,11 @@ public final class OverlayService extends Service implements PanelView.Host {
         shadeParams.setTitle("Edge Panel backdrop");
 
         FrameLayout root = new FrameLayout(this);
+        root.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() != MotionEvent.ACTION_OUTSIDE) return false;
+            closePanel();
+            return true;
+        });
         root.setFocusableInTouchMode(true);
         root.setOnKeyListener((view, code, event) -> {
             if (code == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
@@ -462,7 +467,12 @@ public final class OverlayService extends Service implements PanelView.Host {
         root.addView(PanelView.build(ui(), layout, state, size.x, maxGridHeight(size), this, iconCache),
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                // Not touch-modal: a focusable window otherwise takes every touch on the screen, so a tap
+                // beside the panel never reached the backdrop that closes it. Outside touches are also
+                // reported to the panel, in case the backdrop can't be shown.
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
         params.gravity = (onRight ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP;
         params.x = dp(10);
@@ -495,7 +505,8 @@ public final class OverlayService extends Service implements PanelView.Host {
     }
 
     private int maxGridHeight(Point size) {
-        return Math.round(size.y * (size.y > size.x ? 0.5f : 0.4f));
+        // Tall enough for six rows (24 apps four across) before the grid scrolls.
+        return Math.round(size.y * (size.y > size.x ? 0.68f : 0.5f));
     }
 
     private int measure(View root, int width) {
