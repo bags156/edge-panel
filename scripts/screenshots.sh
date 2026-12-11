@@ -59,9 +59,9 @@ sleep 2
 scroll_down
 tap_text "Handle and panel"
 shoot 04-look 3
-scroll_down; shoot 05-look-controls 2
 tap_text "Lavender"
-shoot 06-look-lavender 2
+shoot 05-look-lavender 3
+scroll_down; shoot 06-look-controls 2
 
 # A page's editor and the app picker.
 adb shell input keyevent KEYCODE_BACK; sleep 2
@@ -78,6 +78,21 @@ launch -a dev.bags156.edgepanel.SHOW_PANEL
 shoot 09-panel 4
 adb shell input keyevent KEYCODE_BACK
 shoot 10-handle 3
+
+# The preview's Tools page and a folder, in the new color.
+adb shell am force-stop "$PKG"; launch; sleep 3
+tap_text "Tools"
+shoot 11-preview-tools 2
+adb shell am force-stop "$PKG"; launch; sleep 3
+tap_text "More"
+shoot 12-preview-folder 2
+
+# "Apps from a screenshot", run on the panel screenshot taken above (debug builds read it from files/shot.png).
+adb push "$OUT/09-panel.png" /data/local/tmp/shot.png > /dev/null
+adb shell "cat /data/local/tmp/shot.png | run-as $PKG sh -c 'cat > files/shot.png'"
+adb shell am force-stop "$PKG"
+launch -a dev.bags156.edgepanel.TEST_IMPORT
+shoot 13-import-found 12
 
 adb shell dumpsys activity services "$PKG" | head -40 > "$OUT/service.txt" || true
 adb logcat -d -s EdgePanel AndroidRuntime > "$OUT/logcat.txt" || true

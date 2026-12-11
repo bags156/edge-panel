@@ -78,6 +78,8 @@ public final class MainActivity extends Activity {
     static final String SHOW = "dev.bags156.edgepanel.SHOW_PANEL";
     /** Debug builds only: a sample layout, for emulator screenshots. */
     static final String DEMO = "dev.bags156.edgepanel.DEMO";
+    /** Debug builds only: runs "Apps from a screenshot" on files/shot.png, for emulator checks. */
+    static final String TEST_IMPORT = "dev.bags156.edgepanel.TEST_IMPORT";
     private static final int NOTIFY_PERMISSION = 10, CALL_PERMISSION = 11;
     private static final int EXPORT = 20, IMPORT = 21, CONTACT = 22, SHORTCUT = 23, BIND_WIDGET = 24, CONFIGURE_WIDGET = 25, SCREENSHOT = 26;
     private static final int HOME = 0, PAGE = 1, FOLDER = 2, LOOK = 3;
@@ -93,7 +95,7 @@ public final class MainActivity extends Activity {
     private int screen = HOME, pageIndex, folderIndex = -1, importPage;
     private String pendingExport;
     private int pendingWidget = -1;
-    private boolean restartRequested, showRequested;
+    private boolean restartRequested, showRequested, testImport;
     private BackCallbacks back;
     private final ExecutorService fileWork = Executors.newSingleThreadExecutor();
     private final ExecutorService iconWork = Executors.newSingleThreadExecutor();
@@ -125,7 +127,9 @@ public final class MainActivity extends Activity {
         String action = intent == null ? null : intent.getAction();
         if (RESTART.equals(action)) restartRequested = true;
         if (SHOW.equals(action)) showRequested = true;
-        if (DEMO.equals(action) && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) seedDemo();
+        boolean debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (DEMO.equals(action) && debug) seedDemo();
+        if (TEST_IMPORT.equals(action) && debug) testImport = true;
     }
 
     @Override public void onResume() {
@@ -139,6 +143,11 @@ public final class MainActivity extends Activity {
             showRequested = false;
             turnOn(true);
             moveTaskToBack(true);
+        }
+        if (testImport) {
+            testImport = false;
+            importPage = 0;
+            findAppsIn(Uri.fromFile(new java.io.File(getFilesDir(), "shot.png")));
         }
     }
 
@@ -907,9 +916,12 @@ public final class MainActivity extends Activity {
                     drawn.getPixels(iconPixels, 0, 96, 0, 0, 96, 96);
                     signatures.add(IconMatcher.sign(iconPixels, 96));
                 }
+                long started = System.nanoTime();
                 for (IconMatcher.Match match : IconMatcher.find(pixels, size[0][0], size[0][1], signatures)) {
                     found.add(entries.get(match.app).component);
                 }
+                android.util.Log.i("EdgePanel", "Screenshot matching: " + found.size() + " of " + entries.size() + " apps in "
+                        + (System.nanoTime() - started) / 1000000 + " ms: " + found);
             } catch (IOException | RuntimeException error) {
                 problem = String.valueOf(error.getMessage());
             }
