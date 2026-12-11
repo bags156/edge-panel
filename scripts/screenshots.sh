@@ -146,6 +146,13 @@ gesture() { # name, x, y of the end point, then whether to shoot while holding
 gesture 14-menu-up $((W - $(dp 64))) $((H / 2 - $(dp 92))) hold
 gesture 15-menu-down $((W - $(dp 64))) $((H / 2 + $(dp 92))) hold
 gesture 16-menu-straight $((W - $(dp 112))) $((H / 2)) no
+# Quick flicks aimed up-and-in and down-and-in, without going straight out first.
+adb shell input swipe $((W - 6)) $((H / 2)) $((W - $(dp 60))) $((H / 2 - $(dp 70))) 90
+shoot 16b-flick-up 2
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell input swipe $((W - 6)) $((H / 2)) $((W - $(dp 60))) $((H / 2 + $(dp 70))) 90
+shoot 16c-flick-down 2
+adb shell input keyevent KEYCODE_HOME; sleep 2
 # Out to a bubble and back to the edge: nothing opens.
 adb shell input motionevent DOWN $((W - 8)) $((H / 2))
 adb shell input motionevent MOVE $((W - $(dp 40))) $((H / 2))

@@ -8,56 +8,59 @@ public class SwipeMathTest {
 
     @Test public void straightInPicksTheMiddle() {
         assertEquals(Layout.STRAIGHT, SwipeMath.pick(110, 0, ALL, true));
-        assertEquals(Layout.STRAIGHT, SwipeMath.pick(64, -30, ALL, true)); // a little drift is fine
+        assertEquals(Layout.STRAIGHT, SwipeMath.pick(64, -30, ALL, true)); // a thumb's natural drift is fine
         assertEquals(Layout.STRAIGHT, SwipeMath.pick(64, 30, ALL, true));
     }
 
-    @Test public void upAndDownPickTheirSections() {
-        float[] up = SwipeMath.center(Layout.UP), down = SwipeMath.center(Layout.DOWN);
-        assertTrue(up[1] < -80 && down[1] > 80);
-        assertTrue(up[0] > SwipeMath.DECIDE && up[0] < SwipeMath.RADIUS - SwipeMath.OFFSET);
-        assertEquals(Layout.UP, SwipeMath.pick(up[0], up[1], ALL, true));
-        assertEquals(Layout.DOWN, SwipeMath.pick(down[0], down[1], ALL, true));
-        // Sliding up or down along the band changes section, as the emulator check does.
-        assertEquals(Layout.UP, SwipeMath.pick(64, -92, ALL, true));
-        assertEquals(Layout.DOWN, SwipeMath.pick(64, 92, ALL, true));
+    @Test public void swipingAtAnAnglePicksUpOrDownStraightAway() {
+        assertEquals(Layout.UP, SwipeMath.pick(30, -30, ALL, true));     // 45 degrees up
+        assertEquals(Layout.DOWN, SwipeMath.pick(30, 30, ALL, true));
+        assertEquals(Layout.UP, SwipeMath.pick(14, -38, ALL, true));     // steep, but still moving in
+        assertEquals(Layout.DOWN, SwipeMath.pick(64, 92, ALL, true));    // straight out, then down along the band
     }
 
-    @Test public void nothingIsPickedBeforeTheFingerGoesFarEnough() {
+    @Test public void eachSectionsMiddlePicksIt() {
+        for (int slot = 0; slot < Layout.SLOTS; slot++) {
+            float[] middle = SwipeMath.center(slot);
+            assertEquals(slot, SwipeMath.pick(middle[0], middle[1], ALL, true));
+        }
+    }
+
+    @Test public void nothingIsPickedBeforeTheSwipeGoesFarEnough() {
         assertEquals(SwipeMath.NONE, SwipeMath.pick(20, 10, ALL, false));
         assertFalse(SwipeMath.isOut(20, 10));
         assertTrue(SwipeMath.isOut(80, 0));
+        assertFalse(SwipeMath.isOut(2, -80)); // sliding along the edge doesn't pick
     }
 
-    @Test public void comingBackToTheEdgeCancels() {
+    @Test public void comingBackToWhereItBeganCancels() {
         assertEquals(SwipeMath.CANCEL, SwipeMath.pick(10, 0, ALL, true));
-        assertEquals(SwipeMath.NONE, SwipeMath.pick(10, 0, ALL, false)); // a swipe that never went in isn't cancelled
+        assertEquals(SwipeMath.NONE, SwipeMath.pick(10, 0, ALL, false)); // a swipe that never went out isn't cancelled
+        assertNotEquals(SwipeMath.CANCEL, SwipeMath.pick(3, -60, ALL, true));
     }
 
     @Test public void emptySlotsAreSkipped() {
         boolean[] noUp = {true, false, true};
-        float[] up = SwipeMath.center(Layout.UP);
-        assertEquals(Layout.STRAIGHT, SwipeMath.pick(up[0], up[1], noUp, true));
+        assertEquals(Layout.STRAIGHT, SwipeMath.pick(30, -30, noUp, true));
         boolean[] noStraight = {false, true, true};
         assertEquals(Layout.UP, SwipeMath.pick(64, -5, noStraight, true));
         assertEquals(Layout.DOWN, SwipeMath.pick(64, 5, noStraight, true));
     }
 
-    @Test public void sectionsCoverTheBandInThirdsAndMatchPicking() {
-        double[][] all = SwipeMath.sections(ALL);
-        assertEquals(-90, all[Layout.UP][0], 0);
-        assertEquals(-SwipeMath.SPAN / 3, all[Layout.UP][1], 1e-9);
-        assertEquals(all[Layout.UP][1], all[Layout.STRAIGHT][0], 0);
-        assertEquals(all[Layout.STRAIGHT][1], all[Layout.DOWN][0], 0);
-        assertEquals(90, all[Layout.DOWN][1], 0);
-        double split = Math.toRadians(all[Layout.UP][1]);
-        double r = SwipeMath.RADIUS;
-        double before = split - Math.toRadians(1), after = split + Math.toRadians(1);
-        assertEquals(Layout.UP, SwipeMath.pick(r * Math.cos(before) - SwipeMath.OFFSET, r * Math.sin(before), ALL, true));
-        assertEquals(Layout.STRAIGHT, SwipeMath.pick(r * Math.cos(after) - SwipeMath.OFFSET, r * Math.sin(after), ALL, true));
-        double[][] noDown = SwipeMath.sections(new boolean[] {true, true, false});
-        assertNull(noDown[Layout.DOWN]);
-        assertEquals(90, noDown[Layout.STRAIGHT][1], 0);
+    @Test public void theBandsBordersSitWhereTheDirectionsChange() {
+        double[][] band = SwipeMath.bandSections(ALL);
+        assertEquals(-90, band[Layout.UP][0], 0);
+        assertEquals(90, band[Layout.DOWN][1], 0);
+        assertEquals(band[Layout.UP][1], band[Layout.STRAIGHT][0], 0);
+        double border = Math.toRadians(band[Layout.UP][1]), r = SwipeMath.RADIUS;
+        double u = r * Math.cos(border) - SwipeMath.OFFSET, v = r * Math.sin(border);
+        assertEquals(-SwipeMath.TILT, SwipeMath.direction(u, v), 0.01);
+        // Just above the border on the band is up; just below is straight in.
+        assertEquals(Layout.UP, SwipeMath.pick(u, v - 3, ALL, true));
+        assertEquals(Layout.STRAIGHT, SwipeMath.pick(u, v + 3, ALL, true));
+        // Straight in gets a shorter piece of the band than up and down, but still room for its name.
+        double straight = Math.toRadians(band[Layout.STRAIGHT][1] - band[Layout.STRAIGHT][0]) * r;
+        assertTrue(straight > 60 && straight < 100);
     }
 
     @Test public void theBandsEndsComeBackToTheEdge() {
