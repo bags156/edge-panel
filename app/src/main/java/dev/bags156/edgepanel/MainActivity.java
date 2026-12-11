@@ -27,6 +27,7 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -358,10 +359,13 @@ public final class MainActivity extends Activity {
         }
     }
 
-    @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() {
-        if (screen != HOME) goUp();
-        else super.onBackPressed();
+    /** Android 12 and older still send the Back key; newer versions use the callback above. */
+    @Override public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && screen != HOME && !event.isCanceled()) {
+            goUp();
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
     }
 
     private void save() {

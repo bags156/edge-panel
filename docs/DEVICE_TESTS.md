@@ -25,11 +25,31 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Tap Stop in Settings or notification | Handle disappears and stays stopped |
 | Revoke overlay permission while running | No crash loop; regrant and Start recovers |
 | Swipe Settings out of recents | Test that foreground service remains available on this phone |
-| Reboot or Force stop | Manual Start is required in this version; pins remain saved |
+| Reboot with "Start after a restart or app update" on | Handle returns after unlock (allow auto launch on ColorOS) |
+| Reboot with it off, or after Force stop | Handle stays off until Start; layout remains saved |
+| Update the app while the panel runs, auto-start on | Handle returns after the update |
+| Press Back (gesture and 3-button) with the panel open | Panel closes; inside a folder, Back returns to the page first |
+| Tap outside the panel over a button in another app | Panel closes; the other app's button is not pressed |
+| Kill the app process (`adb shell am kill dev.bags156.edgepanel`) while running | Handle returns, or an "Edge Panel stopped" notification restarts it in one tap; no crash |
+| Pin an app, then update it to a version with a renamed launcher activity | Pin still opens the app |
+| Both edges; handle color, opacity 0%, width, height and position changes | Handles update right away and still open the panel |
+| Hide in full-screen apps: play a full-screen video | Handles hide, and return when leaving full screen |
+| Hide while keyboard is open: type in any app | Handles hide while typing |
+| Columns 1–5, icon sizes, names off | Grid and panel width follow; nothing is cut off |
+| Two pages | Tabs switch pages; the last page is remembered |
+| Folder with apps and tools | Opens inside the panel; Back or the header returns |
+| Contact: dialer, call right away, text | Each opens as chosen; call asks for phone permission once |
+| Link (for example `wa.me/…`) | Opens the browser or the linked app |
+| App shortcut from an app that offers one | Opens the shortcut's screen |
+| Each quick tool | Works, or explains which permission it needs |
+| Widget | Shows live content; its buttons work; Change height applies |
+| Long-press an app; app pair | Pop-up window or split screen if ColorOS supports it; otherwise opens normally |
 | Update with same signing key | Pins persist without uninstalling |
-| Back up, change pins/edge, restore | Preview shows saved count/edge; confirmed restore returns original order and leaves panel stopped |
+| Back up, change pages/items/look, restore | Preview shows saved count/edge; confirmed restore returns original order and leaves panel stopped |
 | Cancel the file picker or restore confirmation | Current layout and running service remain unchanged |
 | Import an unrelated, damaged, future-version, oversized, or invalid UTF-8 file | Error is shown; current layout remains intact |
 | Rotate while the export picker is open | Returned file contains the layout captured when Back up was tapped |
+| Restore a version 1 backup from Edge Panel 0.2 or 0.3 | Same apps in the same order on the same edge |
+| First start after updating from 0.3 | Existing pins appear on the first page in the same order |
 
 Repeat relevant checks after every service or gesture fix.
