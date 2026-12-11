@@ -113,3 +113,19 @@ closing it.
   - The panel shows four across with 44 dp icons.
 
 Not yet checked on the OnePlus 15: all of the above on ColorOS, and edge swipes with its Back gesture.
+
+## Swipe menu — version 0.6.0
+
+- New layout style 4: page ids and a three-slot swipe menu. Unit tests cover the move from 0.5.1 (Widgets and
+  Contacts pages added once, an existing page named "contacts" reused, nothing added on the next load), choices
+  following renamed and moved pages, a deleted page's choice falling back, and unknown choices being rejected.
+- `SwipeMathTest` covers picking straight in, up and down by direction, drift, empty slots, waiting until the finger
+  has gone far enough, and cancelling back at the edge.
+- `:app:testDebugUnitTest`, `:app:assembleDebug` and `:app:lintDebug` passed in CI.
+- Emulator (API 34, gesture navigation), driven with real touch events (down, moves, up):
+  - holding mid-swipe shows the three bubbles with the one under the finger lit;
+  - letting go on Up opened Widgets, on Down opened Contacts, straight in opened Apps;
+  - dragging out and back to the edge left only the handle on screen;
+  - tapping the handle, slow and quick plain swipes, tapping an app and tapping beside the panel still work.
+
+Not yet checked on the OnePlus 15: the bubbles with ColorOS's Back gesture, and haptic ticks.

@@ -159,7 +159,7 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # Settings: the swipe menu's section and the sheet for choosing what Up opens.
 adb shell am force-stop "$PKG"; launch; sleep 3
-scroll_down; sleep 1
+scroll_down; sleep 1; scroll_down; sleep 1
 shoot 18-settings-swipe-menu 1
 tap_text "Up"
 shoot 19-choose-up 2

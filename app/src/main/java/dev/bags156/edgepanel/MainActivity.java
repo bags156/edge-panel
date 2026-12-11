@@ -250,7 +250,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < layout.pages.size(); i++) {
             Layout.Page page = layout.pages.get(i);
             final int index = i;
-            row(pages, R.drawable.ic_apps, Style.BLUE, page.name, count(page.items.size()), "",
+            row(pages, SwipeMenu.symbol(layout, Layout.Choice.page(page)), Style.BLUE, page.name, count(page.items.size()), "",
                     () -> { pageIndex = index; screen = PAGE; render(); });
         }
         row(pages, R.drawable.ic_image, Style.TEAL, "Add apps from a screenshot",

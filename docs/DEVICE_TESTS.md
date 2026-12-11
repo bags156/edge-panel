@@ -17,6 +17,10 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Restart service several times | One handle, with no duplicate windows |
 | Swipe inward on left and right edges | Panel opens without launching an underlying app |
 | Short, quick swipe in from the handle with gesture navigation on | Panel opens and stays open; the app underneath doesn't go back |
+| Swipe in, hold, drag up to Widgets and let go | Bubbles fan out with a tick on each; the panel opens on Widgets |
+| Same, dragging down to Contacts | Panel opens on Contacts |
+| Swipe in, drag out, then back to the edge and let go | Bubbles disappear; nothing opens |
+| Set Up to one app, then swipe up | That app opens without the panel |
 | Tap handle, tap Close, tap outside | Opens and dismisses predictably |
 | Open an app from the panel | Correct app opens; panel closes |
 | Uninstall one pinned app | Other pins still work; missing pin can be removed in Settings |

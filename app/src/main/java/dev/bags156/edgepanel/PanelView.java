@@ -103,13 +103,13 @@ final class PanelView {
             top.addView(title(c, folder.label), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         } else if (layout.pages.size() > 1) {
             LinearLayout tabs = new LinearLayout(c);
-            tabs.setPadding(dp(c, 8), 0, dp(c, 4), 0);
+            tabs.setPadding(dp(c, 6), 0, dp(c, 2), 0);
             for (int i = 0; i < layout.pages.size(); i++) {
                 final int index = i;
                 TextView tab = tab(c, layout.pages.get(i).name, i == state.page, accent);
                 tab.setOnClickListener(v -> host.showPage(index));
                 LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 32));
-                if (i > 0) at.setMarginStart(dp(c, 6));
+                if (i > 0) at.setMarginStart(dp(c, 4));
                 tabs.addView(tab, at);
             }
             HorizontalScrollView scroll = new HorizontalScrollView(c);
@@ -219,9 +219,9 @@ final class PanelView {
     }
 
     private static TextView tab(Context c, String name, boolean on, int accent) {
-        TextView tab = Style.text(c, name, 14, on ? accent : Style.MUTED, true);
+        TextView tab = Style.text(c, name, 13, on ? accent : Style.MUTED, true);
         tab.setGravity(Gravity.CENTER);
-        tab.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        tab.setPadding(dp(c, 10), 0, dp(c, 10), 0);
         tab.setSingleLine(true);
         GradientDrawable look = Style.shape(on ? Style.mix(accent, Color.WHITE, 0f, 0x2e) : 0, dp(c, 18));
         if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);

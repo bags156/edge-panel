@@ -25,6 +25,7 @@ import java.util.Map;
  */
 final class SwipeMenu {
     private static final int BUBBLE = 58, BOX = 104; // dp: the circle, and the space for it and its name
+    private static final int GLOW = 420; // dp: the soft shade behind the bubbles, so they read over any wallpaper
 
     private final Context context;
     private final WindowManager windows;
@@ -38,6 +39,7 @@ final class SwipeMenu {
     private final ImageView[] icons = new ImageView[Layout.SLOTS];
     private final boolean[] tinted = new boolean[Layout.SLOTS];
     private final FrameLayout root;
+    private final View glow;
     private int slot = SwipeMath.NONE;
     private boolean wentOut;
 
@@ -60,6 +62,12 @@ final class SwipeMenu {
             }
         };
         root.setClipChildren(false);
+        glow = new View(context);
+        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xa6000000, 0x59000000, 0x00000000});
+        shade.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        shade.setGradientRadius(dp(GLOW) / 2f);
+        glow.setBackground(shade);
+        root.addView(glow, new FrameLayout.LayoutParams(dp(GLOW), dp(GLOW)));
         for (int i = 0; i < Layout.SLOTS; i++) {
             Layout.Choice choice = layout.choices[i];
             active[i] = !choice.isNone();
@@ -81,6 +89,8 @@ final class SwipeMenu {
         }
         params.setTitle("Edge Panel swipe menu");
         windows.addView(root, params);
+        glow.setAlpha(0f);
+        glow.animate().alpha(1f).setDuration(160).start();
         int order = 0;
         for (View bubble : bubbles) {
             if (bubble == null) continue;
@@ -118,6 +128,8 @@ final class SwipeMenu {
         int[] at = new int[2];
         root.getLocationOnScreen(at);
         float edge = onRight ? screenWidth - at[0] : -at[0];
+        glow.setX(edge - dp(GLOW) / 2f);
+        glow.setY(originY - at[1] - dp(GLOW) / 2f);
         for (int i = 0; i < Layout.SLOTS; i++) {
             if (bubbles[i] == null) continue;
             float[] center = SwipeMath.center(i);
