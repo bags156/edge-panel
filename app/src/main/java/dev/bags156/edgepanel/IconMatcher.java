@@ -27,6 +27,8 @@ final class IconMatcher {
     static final double ACCEPT = 26;
     /** Average color difference on the fine grid accepted as the same icon. */
     static final double ACCEPT_FINE = 24;
+    /** Added distance per unit of brightness fitted: 12% darker adds about 4. */
+    private static final double DIM_COST = 32;
 
     /** An icon's summary: per cell, the average red, green and blue, and how much of the cell the icon covers. */
     static final class Signature {
@@ -36,17 +38,37 @@ final class IconMatcher {
         final float[] fine = new float[FINE * FINE * 3];
         final float[] fineWeight = new float[FINE * FINE];
         final float meanR, meanG, meanB;
+        /** The cells the icon covers, one bit each, and their average brightness (red + green + blue). */
+        final long mask;
+        final float light, totalWeight;
 
         Signature(float[] rgb, float[] spread, float[] weight) {
             System.arraycopy(rgb, 0, this.rgb, 0, rgb.length);
             System.arraycopy(spread, 0, this.spread, 0, spread.length);
             System.arraycopy(weight, 0, this.weight, 0, weight.length);
             double r = 0, g = 0, b = 0, w = 0;
+            long cells = 0;
             for (int i = 0; i < weight.length; i++) {
                 r += rgb[i * 3] * weight[i]; g += rgb[i * 3 + 1] * weight[i]; b += rgb[i * 3 + 2] * weight[i]; w += weight[i];
+                if (weight[i] > 0) cells |= 1L << i;
             }
             meanR = (float) (w == 0 ? 0 : r / w); meanG = (float) (w == 0 ? 0 : g / w); meanB = (float) (w == 0 ? 0 : b / w);
+            mask = cells;
+            light = (float) light(rgb, 3, cells);
+            totalWeight = (float) w;
         }
+    }
+
+    /** Average red + green + blue over the cells in the mask, for values stored {@code stride} per cell. */
+    static double light(float[] cells, int stride, long mask) {
+        double total = 0;
+        int count = 0;
+        for (int i = 0; i < GRID * GRID; i++) {
+            if ((mask & (1L << i)) == 0) continue;
+            total += cells[i * stride] + cells[i * stride + 1] + cells[i * stride + 2];
+            count++;
+        }
+        return count == 0 ? 0 : total / count;
     }
 
     static final class Match {
@@ -150,6 +172,16 @@ final class IconMatcher {
         if (icons.isEmpty() || width < MIN_SIZE || height < MIN_SIZE) return coarse;
         Table table = new Table(argb, width, height);
         float[] window = new float[GRID * GRID * 4];
+        // Icons come in a few shapes (circle, rounded square, full square); each window's brightness
+        // is worked out once per shape rather than once per icon.
+        List<Long> shapes = new ArrayList<>();
+        int[] shapeOf = new int[icons.size()];
+        for (int i = 0; i < icons.size(); i++) {
+            int at = shapes.indexOf(icons.get(i).mask);
+            if (at < 0) { at = shapes.size(); shapes.add(icons.get(i).mask); }
+            shapeOf[i] = at;
+        }
+        double[] shapeLight = new double[shapes.size()];
         for (double scale = MIN_SIZE; scale <= MAX_SIZE && scale <= Math.min(width, height); scale *= SCALE_STEP) {
             int size = (int) Math.round(scale);
             int step = Math.max(1, size / 7);
@@ -167,11 +199,13 @@ final class IconMatcher {
                     float mr = 0, mg = 0, mb = 0;
                     for (int i = 0; i < GRID * GRID; i++) { mr += window[i * 4]; mg += window[i * 4 + 1]; mb += window[i * 4 + 2]; }
                     mr /= GRID * GRID; mg /= GRID * GRID; mb /= GRID * GRID;
+                    for (int k = 0; k < shapeLight.length; k++) shapeLight[k] = light(window, 4, shapes.get(k));
                     for (int i = 0; i < icons.size(); i++) {
                         Signature icon = icons.get(i);
                         // Cheap first look: the overall color must be close before comparing cell by cell.
-                        if (Math.abs(icon.meanR - mr) + Math.abs(icon.meanG - mg) + Math.abs(icon.meanB - mb) > 190) continue;
-                        double d = distance(icon, window, thirdDistance);
+                        double g = gain(icon.light, shapeLight[shapeOf[i]]);
+                        if (Math.abs(icon.meanR * g - mr) + Math.abs(icon.meanG * g - mg) + Math.abs(icon.meanB * g - mb) > 150) continue;
+                        double d = distance(icon, window, thirdDistance, shapeLight[shapeOf[i]]);
                         if (d < bestDistance) {
                             third = next; thirdDistance = nextDistance; next = best; nextDistance = bestDistance; best = i; bestDistance = d;
                         } else if (d < nextDistance) {
@@ -315,7 +349,7 @@ final class IconMatcher {
             total += Math.abs(icon.fine[i * 3] * g - fine[i * 3]) + Math.abs(icon.fine[i * 3 + 1] * g - fine[i * 3 + 1])
                     + Math.abs(icon.fine[i * 3 + 2] * g - fine[i * 3 + 2]);
         }
-        return total / weights / 3;
+        return total / weights / 3 + DIM_COST * Math.abs(1 - g);
     }
 
     /** Each cell's average red, green, blue and its detail (spread of brightness), four values per cell. */
@@ -341,7 +375,7 @@ final class IconMatcher {
      */
     private static double gain(double icon, double window) {
         if (icon < 8) return 1;
-        return Math.max(0.72, Math.min(1.12, window / icon));
+        return Math.max(0.8, Math.min(1.06, window / icon));
     }
 
     /**
@@ -350,17 +384,17 @@ final class IconMatcher {
      * once it can't beat the limit.
      */
     static double distance(Signature icon, float[] window, double limit) {
-        double allWeight = 0, iconLight = 0, windowLight = 0;
-        for (int i = 0; i < GRID * GRID; i++) {
-            float w = icon.weight[i];
-            if (w == 0) continue;
-            allWeight += w;
-            iconLight += w * (icon.rgb[i * 3] + icon.rgb[i * 3 + 1] + icon.rgb[i * 3 + 2]);
-            windowLight += w * (window[i * 4] + window[i * 4 + 1] + window[i * 4 + 2]);
-        }
-        if (allWeight == 0) return Double.MAX_VALUE;
-        double g = gain(iconLight / allWeight, windowLight / allWeight);
-        double total = 0, weights = 0, stopAt = limit == Double.MAX_VALUE ? Double.MAX_VALUE : limit * allWeight;
+        return distance(icon, window, limit, light(window, 4, icon.mask));
+    }
+
+    /** As above, with the window's average brightness over the icon's cells already worked out. */
+    static double distance(Signature icon, float[] window, double limit, double windowLight) {
+        double g = gain(icon.light, windowLight);
+        if (icon.totalWeight == 0) return Double.MAX_VALUE;
+        // Fitting the brightness costs a little, so a darker look-alike doesn't win over a true match.
+        double total = DIM_COST * Math.abs(1 - g) * icon.totalWeight, weights = 0;
+        double stopAt = limit == Double.MAX_VALUE ? Double.MAX_VALUE : limit * icon.totalWeight;
+        if (total > stopAt) return Double.MAX_VALUE;
         for (int i = 0; i < GRID * GRID; i++) {
             float w = icon.weight[i];
             if (w == 0) continue;

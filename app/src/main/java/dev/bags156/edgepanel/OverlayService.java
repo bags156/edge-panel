@@ -97,6 +97,7 @@ public final class OverlayService extends Service implements PanelView.Host {
     private BackCallbacks back;
 
     private boolean foreground, foregroundPending, stopping;
+    private Context themed;
     private AppWidgetHost widgetHost;
     private final Map<String, Drawable> iconCache = new HashMap<>();
     private CameraManager cameras;
@@ -433,6 +434,7 @@ public final class OverlayService extends Service implements PanelView.Host {
             }
             return false;
         });
+        root.setDefaultFocusHighlightEnabled(false); // focused only to hear Back; nothing to highlight
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) {
                 view.requestFocus();
@@ -445,7 +447,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         });
         panel = root;
         int width = PanelView.cardWidth(this, layout, size.x);
-        root.addView(PanelView.build(this, layout, state, size.x, maxGridHeight(size), this, iconCache),
+        root.addView(PanelView.build(ui(), layout, state, size.x, maxGridHeight(size), this, iconCache),
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -468,6 +470,16 @@ public final class OverlayService extends Service implements PanelView.Host {
             return;
         }
         updateHandles();
+    }
+
+    /**
+     * The panel's views use the app's dark theme. A service otherwise gets the light default, whose
+     * focus highlight (12% black) covered the whole panel after a key press, such as Back, had taken
+     * the phone out of touch mode.
+     */
+    private Context ui() {
+        if (themed == null) themed = new ContextThemeWrapper(this, R.style.AppTheme);
+        return themed;
     }
 
     private int maxGridHeight(Point size) {
@@ -494,7 +506,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         if (panel == null) return;
         Point size = screen();
         panel.removeAllViews();
-        panel.addView(PanelView.build(this, layout, state, size.x, maxGridHeight(size), this, iconCache),
+        panel.addView(PanelView.build(ui(), layout, state, size.x, maxGridHeight(size), this, iconCache),
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         WindowManager.LayoutParams params = (WindowManager.LayoutParams) panel.getLayoutParams();
         params.height = measure(panel, params.width);

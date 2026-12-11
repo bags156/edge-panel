@@ -66,7 +66,9 @@ final class PanelView {
         GradientDrawable look = Style.shape(Style.background(layout), dp(c, 24));
         look.setStroke(Math.max(1, dp(c, 1) / 2), Style.EDGE);
         card.setBackground(look);
-        card.setClickable(true);
+        card.setClickable(true); // taps between icons stay in the panel instead of closing it
+        card.setFocusable(View.NOT_FOCUSABLE);
+        card.setDefaultFocusHighlightEnabled(false);
 
         if (state.page >= layout.pages.size()) state.page = 0;
         Layout.Page page = layout.pages.get(state.page);
