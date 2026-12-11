@@ -67,3 +67,19 @@ No local Android SDK was available for this iteration, so builds ran only in CI.
 been run. The new device checks in `DEVICE_TESTS.md` cover Back on Android 16, outside taps, background restarts,
 auto-start, renamed apps, every item type and each quick tool. Pop-up windows, app pairs, and hiding in full-screen
 apps or with the keyboard depend on what ColorOS allows and are marked experimental in the app.
+
+## Message Center style, live preview, apps from a screenshot — version 0.5.0
+
+Recorded on December 11, 2026 from GitHub Actions on branch `claude/panel-redesign`.
+
+- The icon matcher's JVM tests ran locally and in CI: a 12-icon grid in reading order, icons from 26 to 72 px,
+  a plain screen (no matches), text and photo-like areas (no false matches), and a full 1080 × 2400 screenshot
+  shrunk to the working size. A local stress check over 40 random screenshots with 150 installed icons found all
+  410 placed icons, in order, with 3 extra matches in total, which the confirmation list lets you uncheck.
+- Layout tests cover moving 0.4.0 layouts to the new look only where they still had 0.4.0's defaults.
+- `:app:assembleDebug` and `:app:lintDebug` passed in CI.
+- The UI screenshots workflow boots an API 34 emulator with a sample layout and captures settings, the look
+  screen, a page, the app picker and the live panel over the home screen.
+
+Not yet checked on the OnePlus 15: dragging the handle, the panel's slide animation, and matching against a real
+Panels screenshot (icon shapes and themed icons can differ from what Android reports to apps).

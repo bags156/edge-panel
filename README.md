@@ -6,8 +6,12 @@ This is an independent implementation; it contains no Panels source code or asse
 
 ## What it does
 
-- Edge handles on the left, right or both edges. Swipe inward or tap to open the panel; it slides in.
-- Pages of items, shown as tabs. Each page can hold:
+- A slim handle on the left, right or both edges, in the style of Message Center's side panel. Swipe in or tap
+  to open the panel; hold the handle and drag to move it.
+- A floating black card that slides out beside the handle, with page tabs, your items, and an **Edit panel**
+  button. A tap outside, Back, or the close button dismisses it; the outside tap never reaches the app underneath.
+- One accent color you choose (nine presets or any hex color) for the handle, the chosen tab and the button.
+- Pages, each holding:
   - **Apps**, opened normally or in a pop-up window (long-press an app to open it the other way).
   - **App pairs** that open two apps side by side (experimental; depends on the phone's split screen).
   - **Contacts** that open the dialer, call right away, or start a text.
@@ -17,16 +21,15 @@ This is an independent implementation; it contains no Panels source code or asse
     auto brightness, auto-rotate, and (with Accessibility on) Home, Back, Recent apps, notifications, quick settings,
     power menu, screenshot, lock screen and split screen.
   - **Folders** for any of the above, and **widgets** you can use without leaving the panel.
-- Handle color, opacity (down to invisible), width, height and position; optional hiding in full-screen apps and
-  while the keyboard is open (experimental); vibration on open.
-- Panel columns (1–5), icon size and names under icons.
-- A tap outside the panel, Back, or Close dismisses it. The outside tap never reaches the app underneath.
-- Optional start after a phone restart or app update, if the panel was running.
-- Pins keep working when an app update renames its launcher screen; the panel opens the app's current main screen.
-- A foreground service with a visible notification and a Stop action. If Android refuses to restart it in the
-  background, the app shows a notification you can tap to turn it back on instead of crashing.
-- Backups of the whole layout and look (except widgets) to a file you choose, with a preview before restoring.
-  Version 1 backups from Edge Panel 0.2 and 0.3 still restore.
+- **Apps from a screenshot**: pick a screenshot (of the Panels app, a home screen, anything with app icons) and
+  Edge Panel matches the icons against your installed apps on the phone, then shows them checked, in screenshot
+  order, for you to confirm.
+- Settings with a **live preview** that follows every change, and **Show the panel** to open the real thing.
+- Handle thickness, length, opacity (down to invisible) and position; columns (1–5), icon size, names, and a black
+  or dark gray background; optional hiding in full-screen apps and while typing (experimental); vibration on open.
+- Optional start after a phone restart or app update, if the panel was on.
+- Pins keep working when an app update renames its launcher screen.
+- Backups of the whole layout and look (except widgets) to a file you choose. Older backups still restore.
 
 **Status:** builds, lint and unit tests pass in CI. See [validation](docs/VALIDATION.md) for checks actually run.
 Phone behavior still needs device testing; items marked experimental depend on what the phone allows.
@@ -44,7 +47,7 @@ Requires Android 8.0 or newer (API 26+). This baseline compiles and targets API 
 4. Connect your phone with USB debugging enabled and press **Run**.
 5. In Edge Panel, allow **Display over other apps**, choose your pinned apps, and tap **Start / restart panel**.
 6. On Android 13+, allow notifications if you want the persistent notification and its Stop button in the notification shade.
-7. Swipe inward on the blue handle. You can also tap it.
+7. Swipe inward on the handle, or tap it. Tap **Show the panel** in settings to open it right away.
 8. Optional: turn on **Start after a restart or app update**. On OnePlus/ColorOS phones, also allow auto launch
    for Edge Panel in its battery settings.
 
@@ -61,8 +64,11 @@ On Windows, use `gradlew.bat` instead of `./gradlew`.
 
 | Change | File |
 | --- | --- |
-| Handles, gestures, panel window, opening items, quick tools, widgets | `app/src/main/java/dev/bags156/edgepanel/OverlayService.java` |
-| Settings screens, pickers, backup and restore | `app/src/main/java/dev/bags156/edgepanel/MainActivity.java` |
+| Handles, gestures, panel windows, opening items, quick tools, widgets | `app/src/main/java/dev/bags156/edgepanel/OverlayService.java` |
+| The panel card and handle's look (shared by the overlay and the preview) | `app/src/main/java/dev/bags156/edgepanel/PanelView.java` |
+| Colors and shapes | `app/src/main/java/dev/bags156/edgepanel/Style.java` |
+| Finding app icons in a screenshot | `app/src/main/java/dev/bags156/edgepanel/IconMatcher.java` |
+| Settings screens, live preview, sheets, pickers, backup and restore | `app/src/main/java/dev/bags156/edgepanel/MainActivity.java` |
 | Saved layout format, limits and validation | `app/src/main/java/dev/bags156/edgepanel/Layout.java` |
 | Loading, saving and migrating settings | `app/src/main/java/dev/bags156/edgepanel/PanelPreferences.java` |
 | Backup file format | `app/src/main/java/dev/bags156/edgepanel/SettingsBackup.java` |
