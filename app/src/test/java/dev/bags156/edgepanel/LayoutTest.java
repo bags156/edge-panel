@@ -86,7 +86,65 @@ public class LayoutTest {
         assertEquals(5, loaded.handleWidth);
         assertEquals(Layout.BLACK, loaded.background);
         assertTrue(loaded.autoStart);
-        assertEquals(1, loaded.pages.size());
+        // Saved before the swipe menu: Widgets and Contacts pages join, one direction each.
+        assertEquals(3, loaded.pages.size());
+        assertTrue(loaded.menu);
+        assertEquals(loaded.pages.get(0).id, loaded.choices[Layout.STRAIGHT].page);
+        assertEquals("Widgets", loaded.pages.get(loaded.pageIndex(loaded.choices[Layout.UP].page)).name);
+        assertEquals("Contacts", loaded.pages.get(loaded.pageIndex(loaded.choices[Layout.DOWN].page)).name);
+    }
+
+    @Test public void layoutsFrom051GetTheSwipeMenuOnce() throws Exception {
+        JSONObject old = new JSONObject().put("style", 3).put("pages", new org.json.JSONArray()
+                .put(new JSONObject().put("name", "Apps").put("items", new org.json.JSONArray()
+                        .put(new JSONObject().put("type", "app").put("component", "a.b/.Main"))))
+                .put(new JSONObject().put("name", "contacts").put("items", new org.json.JSONArray())));
+        Layout moved = Layout.fromJson(old, true);
+        assertEquals(java.util.Arrays.asList("Apps", "contacts", "Widgets"), names(moved));
+        assertEquals("p1", moved.pages.get(0).id);
+        assertEquals(1, moved.pages.get(0).items.size());
+        assertEquals("p2", moved.choices[Layout.DOWN].page); // the existing contacts page, not a second one
+        assertEquals(3, moved.menuChoices());
+        // Saved again, it stays as it is: no more pages are added.
+        Layout again = Layout.fromJson(moved.toJson(true), true);
+        assertEquals(names(moved), names(again));
+        assertEquals(moved.toJson(true).toString(), again.toJson(true).toString());
+    }
+
+    @Test public void swipeMenuChoicesSurviveRenamesAndMovesAndHealAfterDeletes() throws Exception {
+        Layout layout = Layout.starter();
+        layout.choices[Layout.UP] = Layout.Choice.app("a.b/.Main");
+        layout.choices[Layout.DOWN] = Layout.Choice.page(layout.pages.get(2));
+        Layout.Page contacts = layout.pages.remove(2);
+        contacts.name = "People";
+        layout.pages.add(0, contacts);
+        Layout loaded = Layout.fromJson(layout.toJson(true), true);
+        assertEquals("People", loaded.pages.get(loaded.pageIndex(loaded.choices[Layout.DOWN].page)).name);
+        assertEquals("a.b/.Main", loaded.choices[Layout.UP].component);
+        loaded.pages.remove(0);
+        loaded.repairMenu();
+        assertTrue(loaded.choices[Layout.DOWN].isNone());
+        loaded.pages.remove(loaded.pageIndex(loaded.choices[Layout.STRAIGHT].page));
+        loaded.repairMenu();
+        assertEquals(loaded.pages.get(0).id, loaded.choices[Layout.STRAIGHT].page);
+        loaded.choices[Layout.UP] = Layout.Choice.none();
+        assertEquals(1, loaded.menuChoices());
+        Layout.Choice tool = Layout.fromJson(new JSONObject(loaded.toJson(true).toString()
+                .replace("\"type\":\"none\"", "\"type\":\"tool\",\"tool\":\"flashlight\"")), true).choices[Layout.UP];
+        assertEquals("flashlight", tool.tool);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void unknownSwipeChoicesAreRejected() throws Exception {
+        JSONObject json = Layout.starter().toJson(true);
+        json.getJSONObject("menu").getJSONArray("choices").put(1, new JSONObject().put("type", "rocket"));
+        Layout.fromJson(json, true);
+    }
+
+    private static java.util.List<String> names(Layout layout) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (Layout.Page page : layout.pages) names.add(page.name);
+        return names;
     }
 
     @Test public void layoutsFrom040MoveToTheNewLookOnlyWhereUnchanged() throws Exception {
