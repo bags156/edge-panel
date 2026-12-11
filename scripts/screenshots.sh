@@ -78,10 +78,10 @@ W=${SIZE%x*}; H=${SIZE#*x}
 adb shell input tap $((W - 12)) $((H / 2))
 shoot 09-panel 3
 # Which of our windows is on top, and their alpha, for checking the panel sits above its backdrop.
-adb shell dumpsys window windows | grep -E "Window #|mShownAlpha|mAlpha=|isOnScreen|mLayer" | grep -B1 -A3 "Edge Panel" > "$OUT/windows.txt" || true
-adb shell dumpsys window windows | grep -nE "Window #[0-9]+ Window\{" > "$OUT/window-order.txt" || true
-# Tapping an app in the panel should open it (and close the panel).
-adb shell input tap $((W - W * 37 / 100)) $((H * 39 / 100))
+adb shell dumpsys window windows > "$OUT/windows-full.txt" || true
+adb shell dumpsys SurfaceFlinger > "$OUT/surfaceflinger.txt" || true
+# Tapping an app in the panel should open it (and close the panel): Clock, the first icon of the second row.
+adb shell input tap $((W * 474 / 1000)) $((H * 491 / 1000))
 shoot 09b-after-tap 3
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input tap $((W - 12)) $((H / 2)); sleep 2

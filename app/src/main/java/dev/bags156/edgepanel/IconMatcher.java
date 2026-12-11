@@ -170,7 +170,7 @@ final class IconMatcher {
                     for (int i = 0; i < icons.size(); i++) {
                         Signature icon = icons.get(i);
                         // Cheap first look: the overall color must be close before comparing cell by cell.
-                        if (Math.abs(icon.meanR - mr) + Math.abs(icon.meanG - mg) + Math.abs(icon.meanB - mb) > 150) continue;
+                        if (Math.abs(icon.meanR - mr) + Math.abs(icon.meanG - mg) + Math.abs(icon.meanB - mb) > 190) continue;
                         double d = distance(icon, window, thirdDistance);
                         if (d < bestDistance) {
                             third = next; thirdDistance = nextDistance; next = best; nextDistance = bestDistance; best = i; bestDistance = d;
@@ -301,14 +301,21 @@ final class IconMatcher {
 
     /** Average color difference per channel over the cells the icon fully covers, on the fine grid. */
     static double fineDistance(Signature icon, float[] fine) {
-        double total = 0, weights = 0;
+        double iconLight = 0, windowLight = 0, weights = 0;
         for (int i = 0; i < FINE * FINE; i++) {
             if (icon.fineWeight[i] == 0) continue;
-            total += Math.abs(icon.fine[i * 3] - fine[i * 3]) + Math.abs(icon.fine[i * 3 + 1] - fine[i * 3 + 1])
-                    + Math.abs(icon.fine[i * 3 + 2] - fine[i * 3 + 2]);
+            iconLight += icon.fine[i * 3] + icon.fine[i * 3 + 1] + icon.fine[i * 3 + 2];
+            windowLight += fine[i * 3] + fine[i * 3 + 1] + fine[i * 3 + 2];
             weights++;
         }
-        return weights == 0 ? Double.MAX_VALUE : total / weights / 3;
+        if (weights == 0) return Double.MAX_VALUE;
+        double g = gain(iconLight / weights, windowLight / weights), total = 0;
+        for (int i = 0; i < FINE * FINE; i++) {
+            if (icon.fineWeight[i] == 0) continue;
+            total += Math.abs(icon.fine[i * 3] * g - fine[i * 3]) + Math.abs(icon.fine[i * 3 + 1] * g - fine[i * 3 + 1])
+                    + Math.abs(icon.fine[i * 3 + 2] * g - fine[i * 3 + 2]);
+        }
+        return total / weights / 3;
     }
 
     /** Each cell's average red, green, blue and its detail (spread of brightness), four values per cell. */
@@ -328,21 +335,38 @@ final class IconMatcher {
     }
 
     /**
+     * How much darker (or brighter) the picture is than the icon, from their average brightness,
+     * so a screenshot taken under a dimmed overlay or a lower brightness still matches. Kept to a
+     * modest range so a dark icon can't pass for a bright one.
+     */
+    private static double gain(double icon, double window) {
+        if (icon < 8) return 1;
+        return Math.max(0.72, Math.min(1.12, window / icon));
+    }
+
+    /**
      * Weighted average difference per cell: color (0–255 per channel) plus half the difference in
      * detail, so a smooth icon doesn't match a busy photo of the same average color. Gives up early
      * once it can't beat the limit.
      */
     static double distance(Signature icon, float[] window, double limit) {
-        double allWeight = 0;
-        for (float w : icon.weight) allWeight += w;
+        double allWeight = 0, iconLight = 0, windowLight = 0;
+        for (int i = 0; i < GRID * GRID; i++) {
+            float w = icon.weight[i];
+            if (w == 0) continue;
+            allWeight += w;
+            iconLight += w * (icon.rgb[i * 3] + icon.rgb[i * 3 + 1] + icon.rgb[i * 3 + 2]);
+            windowLight += w * (window[i * 4] + window[i * 4 + 1] + window[i * 4 + 2]);
+        }
         if (allWeight == 0) return Double.MAX_VALUE;
+        double g = gain(iconLight / allWeight, windowLight / allWeight);
         double total = 0, weights = 0, stopAt = limit == Double.MAX_VALUE ? Double.MAX_VALUE : limit * allWeight;
         for (int i = 0; i < GRID * GRID; i++) {
             float w = icon.weight[i];
             if (w == 0) continue;
-            double color = (Math.abs(icon.rgb[i * 3] - window[i * 4]) + Math.abs(icon.rgb[i * 3 + 1] - window[i * 4 + 1])
-                    + Math.abs(icon.rgb[i * 3 + 2] - window[i * 4 + 2])) / 3;
-            total += w * (color + 0.5 * Math.abs(icon.spread[i] - window[i * 4 + 3]));
+            double color = (Math.abs(icon.rgb[i * 3] * g - window[i * 4]) + Math.abs(icon.rgb[i * 3 + 1] * g - window[i * 4 + 1])
+                    + Math.abs(icon.rgb[i * 3 + 2] * g - window[i * 4 + 2])) / 3;
+            total += w * (color + 0.5 * Math.abs(icon.spread[i] * g - window[i * 4 + 3]));
             weights += w;
             if (total > stopAt) return Double.MAX_VALUE;
         }

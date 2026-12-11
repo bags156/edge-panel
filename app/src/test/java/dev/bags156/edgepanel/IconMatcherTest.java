@@ -171,4 +171,23 @@ public class IconMatcherTest {
         for (IconMatcher.Match m : IconMatcher.find(screen, width, height, signatures(installed))) apps.add(m.app);
         assertEquals(placed, apps);
     }
+
+    @Test public void matchesAScreenshotTakenUnderADimmedOverlay() {
+        Random random = new Random(17);
+        List<int[]> installed = new ArrayList<>();
+        for (int i = 0; i < 30; i++) installed.add(i % 2 == 0 ? whiteIcon(random) : icon(random));
+        int width = 360, height = 780;
+        int[] screen = new int[width * height];
+        java.util.Arrays.fill(screen, 0xff000000);
+        List<Integer> placed = Arrays.asList(4, 11, 26, 7, 18, 1);
+        for (int i = 0; i < placed.size(); i++) draw(screen, width, installed.get(placed.get(i)), 140 + (i % 3) * 70, 190 + (i / 3) * 78, 45);
+        // 13% darker, as under a light black overlay.
+        for (int i = 0; i < screen.length; i++) {
+            int p = screen[i];
+            screen[i] = 0xff000000 | (((p >> 16) & 0xff) * 87 / 100) << 16 | (((p >> 8) & 0xff) * 87 / 100) << 8 | (p & 0xff) * 87 / 100;
+        }
+        List<Integer> apps = new ArrayList<>();
+        for (IconMatcher.Match m : IconMatcher.find(screen, width, height, signatures(installed))) apps.add(m.app);
+        assertEquals(placed, apps);
+    }
 }
