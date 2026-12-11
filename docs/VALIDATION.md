@@ -153,3 +153,10 @@ Not yet checked on the OnePlus 15: the notch with ColorOS's Back gesture, and sw
   contact's photo shows cropped to a circle in the panel.
 
 Not yet checked on the OnePlus 15: looking up real contact photos after allowing Contacts.
+
+## Band polish — version 0.6.3
+
+- The band keeps its shape (no stretch toward the finger); the chosen section lifts 8 dp, grows 6 dp and fills with
+  the accent. Sections are solid, separated by 4 dp gaps, with rounded corners and a brighter edge.
+- `SwipeMathTest` (picking, sections, ends) and the other unit tests, `:app:assembleDebug` and `:app:lintDebug`
+  passed in CI. Emulator screenshots show the band mid-swipe with Up and with Down chosen.

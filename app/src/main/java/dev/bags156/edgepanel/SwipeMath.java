@@ -85,20 +85,4 @@ final class SwipeMath {
         double radians = Math.toRadians(angle);
         return new float[] {(float) (RADIUS * Math.cos(radians) - OFFSET), (float) (RADIUS * Math.sin(radians))};
     }
-
-    /** How far the band bows toward a finger this far in: none until it passes the band's middle, then up to 34 dp. */
-    static double bulge(double fingerInward) {
-        double past = Math.max(0, fingerInward - (RADIUS - OFFSET));
-        return 34 * (1 - Math.exp(-past / 45));
-    }
-
-    /**
-     * The radius of the band's middle line at an angle: bowed toward the finger (at
-     * {@code fingerAngle}, {@code fingerInward} in), easing off within 18 degrees of it.
-     */
-    static double outline(double angle, double fingerAngle, double fingerInward) {
-        double gap = Math.abs(angle - fingerAngle);
-        double weight = gap >= 18 ? 0 : Math.pow(Math.cos(Math.toRadians(gap * 90 / 18)), 2);
-        return RADIUS + bulge(fingerInward) * weight;
-    }
 }
