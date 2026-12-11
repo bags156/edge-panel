@@ -118,12 +118,23 @@ public class LayoutTest {
         };
         for (String[] bad : cases) {
             JSONObject json = full().toJson(true);
-            org.json.JSONArray items = json.getJSONArray("pages").getJSONObject(0).getJSONArray("items");
-            for (int i = 0; i < items.length(); i++) {
-                if (bad[0].equals(items.getJSONObject(i).getString("type"))) items.getJSONObject(i).put(bad[1], bad[2]);
-            }
+            org.json.JSONArray pages = json.getJSONArray("pages");
+            int changed = 0;
+            for (int p = 0; p < pages.length(); p++) changed += replace(pages.getJSONObject(p).getJSONArray("items"), bad);
+            assertTrue(bad[2], changed > 0);
             assertThrows(bad[2], IllegalArgumentException.class, () -> Layout.fromJson(json, true));
         }
+    }
+
+    /** Sets one field on every item of a type, including inside folders. Returns how many changed. */
+    private static int replace(org.json.JSONArray items, String[] bad) throws Exception {
+        int changed = 0;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.getJSONObject(i);
+            if (bad[0].equals(item.getString("type"))) { item.put(bad[1], bad[2]); changed++; }
+            if (item.has("items")) changed += replace(item.getJSONArray("items"), bad);
+        }
+        return changed;
     }
 
     @Test public void foldersCannotHoldFoldersOrWidgets() throws Exception {
