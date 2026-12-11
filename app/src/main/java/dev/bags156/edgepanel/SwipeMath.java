@@ -1,67 +1,49 @@
 package dev.bags156.edgepanel;
 
 /**
- * Where the swipe menu's bubbles sit and which one a finger is on. Plain Java, so it can be unit
- * tested off the phone.
+ * The shape of the swipe menu and which section a finger is in. The menu is a curved band, like
+ * "(" on the right edge or ")" on the left: part of a ring whose center sits outside the screen,
+ * split along its length into up to three sections (up, straight in, down). Plain Java, so it can
+ * be unit tested off the phone. Distances are in dp, measured inward from the edge and down from
+ * where the swipe began.
  */
 final class SwipeMath {
-    /** No choice yet (the finger hasn't gone far enough), or the swipe was taken back to the edge. */
+    /** No choice yet (the finger hasn't gone far enough in), or the swipe was taken back to the edge. */
     static final int NONE = -1, CANCEL = -2;
-    /** The menu reaches this far from where the swipe began, in dp, before it stretches toward the finger. */
-    static final float RADIUS = 124;
-    /** The finger picks a bubble once it's this far from where the swipe began, in dp. */
-    static final float DECIDE = 52;
-    /** After that, bringing it back within this distance of the edge cancels, in dp. */
-    static final float CANCEL_WITHIN = 26;
+    /** The ring's center sits this far outside the edge. */
+    static final float OFFSET = 176;
+    /** The radius of the band's middle line, so its middle is {@code RADIUS - OFFSET} (64 dp) in from the edge. */
+    static final float RADIUS = 240;
+    /** How thick the band is. */
+    static final float THICKNESS = 76;
+    /** How far up and down from where the swipe began the band's middle line reaches. */
+    static final float HALF_HEIGHT = 150;
+    /** The band's half length as an angle around the ring's center, in degrees (about 39). */
+    static final double SPAN = Math.toDegrees(Math.asin(HALF_HEIGHT / RADIUS));
+    /** The finger picks a section once it's this far in, and cancels by coming back within the second. */
+    static final float DECIDE = 30, CANCEL_WITHIN = 14;
 
     private SwipeMath() { }
 
-    /** Each slot's direction in degrees from straight in; up is negative. */
-    static double angle(int slot) {
-        return slot == Layout.UP ? -55 : slot == Layout.DOWN ? 55 : 0;
-    }
-
-    /** The middle of a choice's direction, at the menu's radius, in dp from where the swipe began: {inward, down}. */
-    static float[] center(int slot) {
-        double radians = Math.toRadians(angle(slot));
-        return new float[] {(float) (RADIUS * Math.cos(radians)), (float) (RADIUS * Math.sin(radians))};
+    /** A point's angle around the ring's center, in degrees; up is negative. */
+    static double angle(double inward, double down) {
+        return Math.toDegrees(Math.atan2(down, inward + OFFSET));
     }
 
     /**
-     * The slot a finger is on. {@code inward} is its distance from the edge and {@code down} its
-     * distance below where the swipe began, both in dp; {@code wentOut} says whether it has already
-     * been far enough out to pick something. Picks by direction, so the finger needn't land exactly
-     * on a bubble.
-     */
-    static int pick(double inward, double down, boolean[] active, boolean wentOut) {
-        if (wentOut && inward < CANCEL_WITHIN) return CANCEL;
-        if (Math.hypot(inward, down) < DECIDE) return NONE;
-        double angle = Math.toDegrees(Math.atan2(down, Math.max(inward, 1)));
-        int best = NONE;
-        double closest = Double.MAX_VALUE;
-        for (int slot = 0; slot < active.length; slot++) {
-            if (!active[slot]) continue;
-            double gap = Math.abs(angle - angle(slot));
-            if (gap < closest) { closest = gap; best = slot; }
-        }
-        return best;
-    }
-
-    /**
-     * The menu's sections, as {start, end} angles in degrees for each slot (null for empty slots).
-     * Together they cover the half circle from straight up the edge (-90) to straight down (90),
-     * split halfway between neighbouring choices, matching {@link #pick}.
+     * The sections, as {start, end} angles for each slot (null for empty slots), in order up,
+     * straight in, down. The band is cut into thirds; an empty slot's third goes to its neighbour.
+     * The first section starts at -90 and the last ends at 90, so they also cover the band's ends.
      */
     static double[][] sections(boolean[] active) {
         double[][] result = new double[active.length][];
+        int[] order = {Layout.UP, Layout.STRAIGHT, Layout.DOWN};
         int previous = -1;
         double start = -90;
-        int[] order = {Layout.UP, Layout.STRAIGHT, Layout.DOWN};
-        for (int k = 0; k < order.length; k++) {
-            int slot = order[k];
+        for (int slot : order) {
             if (!active[slot]) continue;
             if (previous >= 0) {
-                double split = (angle(previous) + angle(slot)) / 2;
+                double split = split(previous, slot);
                 result[previous][1] = split;
                 start = split;
             }
@@ -71,24 +53,52 @@ final class SwipeMath {
         return result;
     }
 
-    /** How far the menu bulges toward the finger, in dp: none near the edge, easing off to a limit. */
-    static double bulge(double distance) {
-        double past = Math.max(0, distance - RADIUS * 0.55);
-        return 52 * (1 - Math.exp(-past / 70));
+    private static double split(int above, int below) {
+        if (above == Layout.UP && below == Layout.STRAIGHT) return -SPAN / 3;
+        if (above == Layout.STRAIGHT && below == Layout.DOWN) return SPAN / 3;
+        return 0; // up and down only
     }
 
     /**
-     * The menu's outline at an angle, in dp from where the swipe began: its radius, stretched toward
-     * the finger (at {@code fingerAngle}, {@code fingerDistance} away) and easing off within 60 degrees.
+     * The slot a finger is in. {@code wentOut} says whether it has already been far enough in to
+     * pick something, so that bringing it back to the edge cancels.
      */
-    static double outline(double angle, double fingerAngle, double fingerDistance) {
-        double gap = Math.abs(angle - fingerAngle);
-        double weight = gap >= 60 ? 0 : Math.pow(Math.cos(Math.toRadians(gap * 90 / 60)), 2);
-        return RADIUS + bulge(fingerDistance) * weight;
+    static int pick(double inward, double down, boolean[] active, boolean wentOut) {
+        if (wentOut && inward < CANCEL_WITHIN) return CANCEL;
+        if (inward < DECIDE) return NONE;
+        double angle = angle(inward, down);
+        double[][] sections = sections(active);
+        for (int slot = 0; slot < sections.length; slot++) {
+            if (sections[slot] != null && angle >= sections[slot][0] && angle <= sections[slot][1]) return slot;
+        }
+        return NONE;
     }
 
-    /** Whether a finger at this spot has gone far enough out that coming back should cancel. */
+    /** Whether a finger at this spot is far enough in that coming back should cancel. */
     static boolean isOut(double inward, double down) {
-        return Math.hypot(inward, down) >= DECIDE;
+        return inward >= DECIDE;
+    }
+
+    /** The middle of a slot's own third of the band: {inward, down}. */
+    static float[] center(int slot) {
+        double angle = slot == Layout.UP ? -SPAN * 2 / 3 : slot == Layout.DOWN ? SPAN * 2 / 3 : 0;
+        double radians = Math.toRadians(angle);
+        return new float[] {(float) (RADIUS * Math.cos(radians) - OFFSET), (float) (RADIUS * Math.sin(radians))};
+    }
+
+    /** How far the band bows toward a finger this far in: none until it passes the band's middle, then up to 34 dp. */
+    static double bulge(double fingerInward) {
+        double past = Math.max(0, fingerInward - (RADIUS - OFFSET));
+        return 34 * (1 - Math.exp(-past / 45));
+    }
+
+    /**
+     * The radius of the band's middle line at an angle: bowed toward the finger (at
+     * {@code fingerAngle}, {@code fingerInward} in), easing off within 18 degrees of it.
+     */
+    static double outline(double angle, double fingerAngle, double fingerInward) {
+        double gap = Math.abs(angle - fingerAngle);
+        double weight = gap >= 18 ? 0 : Math.pow(Math.cos(Math.toRadians(gap * 90 / 18)), 2);
+        return RADIUS + bulge(fingerInward) * weight;
     }
 }

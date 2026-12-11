@@ -300,7 +300,10 @@ final class PanelView {
                 return new Visual(first.loadLabel(packages) + " + " + second.loadLabel(packages),
                         Icons.pair(c, appIcon(c, first, icons), appIcon(c, second, icons), size));
             }
-            case Layout.Item.CONTACT:
+            case Layout.Item.CONTACT: {
+                Drawable photo = Icons.photo(c.getResources(), item.icon, size);
+                return new Visual(item.label, photo != null ? photo : Icons.letters(c, item.label, size));
+            }
             case Layout.Item.WEB:
                 return new Visual(item.label, Icons.letters(c, item.label, size));
             case Layout.Item.SHORTCUT: {

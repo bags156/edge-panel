@@ -45,7 +45,7 @@ final class SwipeMenu {
     private final Notch notch;
     private int slot = SwipeMath.NONE;
     private boolean wentOut, gone;
-    private double fingerAngle, fingerDistance;
+    private double fingerAngle, fingerInward;
     private float grow;
 
     /**
@@ -58,7 +58,7 @@ final class SwipeMenu {
         this.layout = layout;
         this.onRight = onRight;
         this.screenWidth = screenWidth;
-        float reach = dp(SwipeMath.RADIUS + 40);
+        float reach = dp(SwipeMath.HALF_HEIGHT + SwipeMath.THICKNESS / 2 + 24);
         this.originY = Math.max(safeTop + reach, Math.min(originY, screenHeight - safeBottom - reach));
         for (int i = 0; i < Layout.SLOTS; i++) {
             Layout.Choice choice = layout.choices[i];
@@ -118,8 +118,8 @@ final class SwipeMenu {
         double inward = (onRight ? screenWidth - rawX : rawX) / density();
         double down = (rawY - originY) / density();
         if (SwipeMath.isOut(inward, down)) wentOut = true;
-        fingerAngle = Math.toDegrees(Math.atan2(down, Math.max(inward, 1)));
-        fingerDistance = Math.hypot(inward, down);
+        fingerAngle = SwipeMath.angle(inward, down);
+        fingerInward = inward;
         int now = SwipeMath.pick(inward, down, active, wentOut);
         if (now != slot) {
             slot = now;
@@ -131,16 +131,17 @@ final class SwipeMenu {
 
     int slot() { return slot; }
 
-    /** The drawing: one shape bowed out of the edge, cut into sections. */
+    /** The drawing: a curved band, "(" on the right edge or ")" on the left, cut into sections. */
     private final class Notch extends View {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        private final Path blob = new Path(), wedge = new Path();
+        private final Path band = new Path(), wedge = new Path();
         private final RectF bounds = new RectF();
         private final int[] at = new int[2];
+        private float edgeX, oy, across, along;
 
         Notch(Context context) {
             super(context);
@@ -163,98 +164,109 @@ final class SwipeMenu {
         @Override protected void onDraw(Canvas canvas) {
             if (grow <= 0.01f) return;
             getLocationOnScreen(at);
-            float edgeX = onRight ? screenWidth - at[0] : -at[0];
-            float oy = originY - at[1];
-            float scale = grow;
-            double distance = slot == SwipeMath.CANCEL ? 0 : fingerDistance;
+            edgeX = onRight ? screenWidth - at[0] : -at[0];
+            oy = originY - at[1];
+            // Growing out of the handle: it starts as a short line on the edge and bows out.
+            across = grow;
+            along = 0.55f + 0.45f * Math.min(1f, grow);
+            double inward = slot == SwipeMath.CANCEL ? 0 : fingerInward;
+            float half = SwipeMath.THICKNESS / 2;
+            double span = SwipeMath.SPAN;
 
-            // The outline: a half circle on the edge, stretched toward the finger, joined to the
-            // edge with soft curves so it looks grown out of the handle rather than stuck on.
-            blob.reset();
-            float fillet = dp(22) * scale;
-            float top = dp((float) SwipeMath.outline(-90, fingerAngle, distance)) * scale;
-            float bottom = dp((float) SwipeMath.outline(90, fingerAngle, distance)) * scale;
-            blob.moveTo(x(edgeX, 0), oy - top - fillet);
-            float[] first = point(-74, distance, scale);
-            blob.quadTo(x(edgeX, 0), oy - top, x(edgeX, first[0]), oy + first[1]);
-            for (int a = -72; a <= 72; a += 3) {
-                float[] p = point(a, distance, scale);
-                blob.lineTo(x(edgeX, p[0]), oy + p[1]);
+            // The band: its outer curve, a round end, the inner curve back, and the other round end.
+            band.reset();
+            boolean started = false;
+            for (double a = -span; a <= span + 0.01; a += 1.5) {
+                double r = SwipeMath.outline(a, fingerAngle, inward) + half;
+                if (!started) { move(band, a, r); started = true; } else line(band, a, r);
             }
-            float[] last = point(74, distance, scale);
-            blob.lineTo(x(edgeX, last[0]), oy + last[1]);
-            blob.quadTo(x(edgeX, 0), oy + bottom, x(edgeX, 0), oy + bottom + fillet);
-            blob.close();
-            blob.computeBounds(bounds, true);
+            cap(band, span, inward, half, true);
+            for (double a = span; a >= -span - 0.01; a -= 1.5) line(band, a, SwipeMath.outline(a, fingerAngle, inward) - half);
+            cap(band, -span, inward, half, false);
+            band.close();
+            band.computeBounds(bounds, true);
             bounds.inset(-dp(16), -dp(16));
 
-            // A soft dark halo, so the menu reads on any wallpaper.
-            canvas.drawPath(blob, halo);
+            // A soft dark halo, so it reads on any wallpaper.
+            canvas.drawPath(band, halo);
 
             int layer = canvas.saveLayer(bounds, null);
             canvas.save();
-            canvas.clipPath(blob);
+            canvas.clipPath(band);
             int accent = Style.accent(layout);
-            float far = dp(SwipeMath.RADIUS * 3);
+            double far = SwipeMath.RADIUS * 2;
             for (int i = 0; i < Layout.SLOTS; i++) {
                 if (sections[i] == null) continue;
+                // A wedge from the ring's center, outside the screen, so the cuts run across the band.
                 wedge.reset();
-                wedge.moveTo(x(edgeX, 0), oy);
-                for (double a = sections[i][0] - 1; a <= sections[i][1] + 1; a += 2) {
-                    double radians = Math.toRadians(a);
-                    wedge.lineTo(x(edgeX, (float) (far * Math.cos(radians))), oy + (float) (far * Math.sin(radians)));
-                }
+                wedge.moveTo(x(-SwipeMath.OFFSET), y(0));
+                for (double a = Math.max(-89, sections[i][0]); a <= Math.min(89, sections[i][1]) + 0.01; a += 1) line(wedge, a, far);
                 wedge.close();
                 fill.setColor(i == slot ? accent : 0xf0141416);
                 canvas.drawPath(wedge, fill);
             }
             canvas.restore();
-            rim.setXfermode(null);
-            canvas.drawPath(blob, rim);
-            // The cuts between sections stop short of the edge, so it stays one piece there.
+            canvas.drawPath(band, rim);
             for (int i = 0; i < Layout.SLOTS; i++) {
                 if (sections[i] == null || sections[i][1] >= 90) continue;
-                double radians = Math.toRadians(sections[i][1]);
-                float from = dp(30) * scale;
-                canvas.drawLine(x(edgeX, (float) (from * Math.cos(radians))), oy + (float) (from * Math.sin(radians)),
-                        x(edgeX, (float) (far * Math.cos(radians))), oy + (float) (far * Math.sin(radians)), cut);
+                double a = sections[i][1], r = SwipeMath.outline(a, fingerAngle, inward);
+                canvas.drawLine(px(a, r - half - 8), py(a, r - half - 8), px(a, r + half + 8), py(a, r + half + 8), cut);
             }
             canvas.restoreToCount(layer);
 
-            // Each choice's icon and name, in the middle of its section.
-            int alpha = Math.round(255 * Math.min(1f, Math.max(0f, (scale - 0.4f) / 0.6f)));
+            // Each choice's icon and name, on the band's middle line in its section.
+            int alpha = Math.round(255 * Math.min(1f, Math.max(0f, (grow - 0.45f) / 0.55f)));
             for (int i = 0; i < Layout.SLOTS; i++) {
                 if (sections[i] == null) continue;
-                // Up and down sit a little off the edge, so their names have room.
-                double middle = Math.max(-52, Math.min(52, (sections[i][0] + sections[i][1]) / 2));
-                double reach = (SwipeMath.outline(middle, fingerAngle, distance) * 0.6 + 10) * scale;
-                float cx = x(edgeX, dp((float) (reach * Math.cos(Math.toRadians(middle)))));
-                float cy = oy + dp((float) (reach * Math.sin(Math.toRadians(middle))));
+                double middle = Math.max(-span * 0.72, Math.min(span * 0.72, (sections[i][0] + sections[i][1]) / 2));
+                double r = SwipeMath.outline(middle, fingerAngle, inward);
+                float cx = px(middle, r), cy = py(middle, r);
                 boolean on = i == slot;
-                int size = dp(tinted[i] ? 24 : 30);
+                int size = dp(tinted[i] ? 24 : 28);
                 Drawable icon = icons[i];
-                icon.setBounds(Math.round(cx - size / 2f), Math.round(cy - size + dp(2)), Math.round(cx + size / 2f), Math.round(cy + dp(2)));
+                icon.setBounds(Math.round(cx - size / 2f), Math.round(cy - size + dp(3)), Math.round(cx + size / 2f), Math.round(cy + dp(3)));
                 if (tinted[i]) icon.setTint(on ? Style.BLACK : Style.INK);
                 icon.setAlpha(alpha);
                 icon.draw(canvas);
                 text.setColor(on ? Style.BLACK : Style.INK);
                 text.setAlpha(alpha);
-                CharSequence name = TextUtils.ellipsize(labels[i], text, dp(80), TextUtils.TruncateAt.END);
-                canvas.drawText(name, 0, name.length(), cx, cy + dp(17), text);
+                CharSequence name = TextUtils.ellipsize(labels[i], text, dp(SwipeMath.THICKNESS - 8), TextUtils.TruncateAt.END);
+                canvas.drawText(name, 0, name.length(), cx, cy + dp(18), text);
             }
         }
 
-        /** A point on the outline at an angle, in pixels from where the swipe began: {inward, down}. */
-        private float[] point(double angle, double distance, float scale) {
-            double r = SwipeMath.outline(angle, fingerAngle, distance) * scale;
+        /** A round end of the band, from one curve to the other, around the end of its middle line. */
+        private void cap(Path path, double angle, double inward, float half, boolean bottom) {
+            double r = SwipeMath.outline(angle, fingerAngle, inward);
             double radians = Math.toRadians(angle);
-            return new float[] {dp((float) (r * Math.cos(radians))), dp((float) (r * Math.sin(radians)))};
+            double cu = r * Math.cos(radians) - SwipeMath.OFFSET, cv = r * Math.sin(radians);
+            double ru = Math.cos(radians), rv = Math.sin(radians);           // outward from the ring's center
+            double tu = -Math.sin(radians), tv = Math.cos(radians);          // along the band, downward
+            if (!bottom) { tu = -tu; tv = -tv; }
+            for (int k = 0; k <= 12; k++) {
+                double t = Math.PI * (bottom ? k : 12 - k) / 12;
+                double u = cu + half * (Math.cos(t) * ru + Math.sin(t) * tu);
+                double v = cv + half * (Math.cos(t) * rv + Math.sin(t) * tv);
+                path.lineTo(x(u), y(v));
+            }
         }
 
-        /** From pixels inward to the view's x, on whichever edge the handle is. */
-        private float x(float edgeX, float inward) {
-            return onRight ? edgeX - inward : edgeX + inward;
+        private void move(Path path, double angle, double r) { path.moveTo(px(angle, r), py(angle, r)); }
+
+        private void line(Path path, double angle, double r) { path.lineTo(px(angle, r), py(angle, r)); }
+
+        /** Screen x and y of a point on the ring at an angle and radius (dp). */
+        private float px(double angle, double r) { return x(r * Math.cos(Math.toRadians(angle)) - SwipeMath.OFFSET); }
+
+        private float py(double angle, double r) { return y(r * Math.sin(Math.toRadians(angle))); }
+
+        /** From dp inward of the edge to the view's x, on whichever edge the handle is. */
+        private float x(double inward) {
+            float pixels = dp((float) inward) * across;
+            return onRight ? edgeX - pixels : edgeX + pixels;
         }
+
+        private float y(double down) { return oy + dp((float) down) * along; }
     }
 
     /** What a choice is called on the menu and in settings. */

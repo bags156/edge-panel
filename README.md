@@ -8,8 +8,8 @@ This is an independent implementation; it contains no Panels source code or asse
 
 - A slim handle on the left, right or both edges, in the style of Message Center's side panel. Swipe in or tap
   to open the panel; hold the handle and drag to move it.
-- A swipe menu: swipe in and the handle's notch bows out as one piece split into up to three sections,
-  stretching toward your finger; drag into a section and let go. Out of the box, straight in opens
+- A swipe menu: swipe in and the handle grows into a curved band, "(" on the right edge or ")" on the left,
+  split along its length into up to three sections; slide to one and let go. Out of the box, straight in opens
   Apps, up opens Widgets, and down opens Contacts. Each direction can instead open any page, every app A to Z,
   one app, or a quick tool. A quick swipe or a tap opens straight in; dragging back to the edge cancels.
 - A floating black card that slides out beside the handle, with page tabs, your items, and an **Edit panel**
@@ -18,7 +18,7 @@ This is an independent implementation; it contains no Panels source code or asse
 - Pages, each holding:
   - **Apps**, opened normally or in a pop-up window (long-press an app to open it the other way).
   - **App pairs** that open two apps side by side (experimental; depends on the phone's split screen).
-  - **Contacts** that open the dialer, call right away, or start a text.
+  - **Contacts** that open the dialer, call right away, or start a text, with their photos once Contacts is allowed.
   - **Websites and app links**, such as `wa.me/` chat links.
   - **App shortcuts** from apps that still offer them to other apps.
   - **Quick tools**: flashlight, volume, ring/vibrate, Wi-Fi, internet, Bluetooth, NFC, settings, brightness,

@@ -4,6 +4,9 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Matrix;
+import android.graphics.Shader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -97,6 +100,41 @@ final class Icons {
         } catch (IllegalArgumentException error) {
             return null;
         }
+    }
+
+    /** A contact photo, cropped to a circle {@code size} pixels across, or null without one. */
+    static Drawable photo(Resources resources, String base64, int size) {
+        if (base64 == null || size <= 0) return null;
+        try {
+            byte[] bytes = Base64.getDecoder().decode(base64);
+            Bitmap source = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (source == null) return null;
+            Bitmap round = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            BitmapShader shader = new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            float scale = (float) size / Math.min(source.getWidth(), source.getHeight());
+            Matrix fit = new Matrix();
+            fit.setScale(scale, scale);
+            fit.postTranslate((size - source.getWidth() * scale) / 2f, (size - source.getHeight() * scale) / 2f);
+            shader.setLocalMatrix(fit);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            paint.setShader(shader);
+            new Canvas(round).drawCircle(size / 2f, size / 2f, size / 2f, paint);
+            return new BitmapDrawable(resources, round);
+        } catch (IllegalArgumentException error) {
+            return null;
+        }
+    }
+
+    /** Shrinks a photo to 160 pixels on its short side and stores it as Base64 JPEG. */
+    static String encodePhoto(Bitmap photo) {
+        if (photo == null || photo.getWidth() <= 0 || photo.getHeight() <= 0) return null;
+        float scale = Math.min(1f, 160f / Math.min(photo.getWidth(), photo.getHeight()));
+        Bitmap small = scale < 1f ? Bitmap.createScaledBitmap(photo, Math.max(1, Math.round(photo.getWidth() * scale)),
+                Math.max(1, Math.round(photo.getHeight() * scale)), true) : photo;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        small.compress(Bitmap.CompressFormat.JPEG, 85, out);
+        String encoded = Base64.getEncoder().encodeToString(out.toByteArray());
+        return encoded.length() <= 65536 ? encoded : null;
     }
 
     /** Scales an icon down and stores it as Base64 PNG, small enough to keep in settings and backups. */
