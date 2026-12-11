@@ -1,8 +1,5 @@
 package dev.bags156.edgepanel;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.graphics.Canvas;
@@ -12,19 +9,20 @@ import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowManager;
-import android.view.animation.OvershootInterpolator;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * The swipe menu: the handle grows into a curved band split into up to three sections. The one
- * the swipe is heading for lights up and pops out; letting go opens it.
+ * The swipe menu: the handle grows into a curved band split into up to three sections, which
+ * unfurl with a bounce. The one the swipe is heading for springs out and glows; letting go makes
+ * it pop with a few sparks while the rest tuck away.
  * The handle keeps the touch; this window only draws.
  */
 final class SwipeMenu {
@@ -41,8 +39,38 @@ final class SwipeMenu {
     private final boolean[] tinted = new boolean[Layout.SLOTS];
     private final Notch notch;
     private int slot = SwipeMath.NONE;
-    private boolean wentOut, gone;
-    private float grow;
+    private boolean wentOut, leaving;
+    /** Where the finger is, in dp: in from the edge and down from where it began. */
+    private double fingerInward, fingerDown;
+
+    /** A spring: everything on the menu moves on these, so it bounces and settles instead of sliding. */
+    static final class Spring {
+        float value, velocity, target;
+        final float stiffness, damping;
+
+        Spring(float stiffness, float damping) { this.stiffness = stiffness; this.damping = damping; }
+
+        /** Moves on by {@code seconds}; returns whether it's still moving. */
+        boolean step(float seconds) {
+            float acceleration = stiffness * (target - value) - damping * velocity;
+            velocity += acceleration * seconds;
+            value += velocity * seconds;
+            if (Math.abs(target - value) < 0.002f && Math.abs(velocity) < 0.02f) {
+                value = target;
+                velocity = 0;
+                return false;
+            }
+            return true;
+        }
+    }
+
+    // Per section: how far it has unfurled from the edge, and how far it pops out when chosen.
+    private final Spring[] appear = new Spring[Layout.SLOTS], lift = new Spring[Layout.SLOTS];
+    private final long[] appearAt = new long[Layout.SLOTS];
+    /** The whole band leans a little after the finger, as if on elastic. */
+    private final Spring leanDown = new Spring(170, 16), leanIn = new Spring(170, 16);
+    private long leftAt, lastFrame;
+    private int plucked = SwipeMath.NONE;
 
     /**
      * @param originY where the swipe began, in screen pixels; moved so the whole menu fits on screen
@@ -57,7 +85,10 @@ final class SwipeMenu {
         float reach = dp(SwipeMath.HALF_HEIGHT + SwipeMath.THICKNESS / 2 + 24);
         this.startY = originY;
         this.originY = Math.max(safeTop + reach, Math.min(originY, screenHeight - safeBottom - reach));
+        long now = SystemClock.uptimeMillis();
         for (int i = 0; i < Layout.SLOTS; i++) {
+            appear[i] = new Spring(520, 19);
+            lift[i] = new Spring(640, 17);
             Layout.Choice choice = layout.choices[i];
             active[i] = !choice.isNone();
             if (!active[i]) continue;
@@ -65,6 +96,8 @@ final class SwipeMenu {
             icons[i] = picture(choice, iconCache);
             tinted[i] = icons[i] == null;
             if (tinted[i]) icons[i] = context.getDrawable(symbol(layout, choice)).mutate();
+            // The middle unfurls first, then up, then down, like a fan opening.
+            appearAt[i] = now + (i == Layout.STRAIGHT ? 0 : i == Layout.UP ? 45 : 90);
         }
         sections = SwipeMath.bandSections(active);
         notch = new Notch(context);
@@ -72,11 +105,11 @@ final class SwipeMenu {
 
     @android.annotation.SuppressLint("RtlHardcoded") // the physical edge, whatever the language
     void show() {
-        // Only as big as the band, and touchable: Android draws other apps' untouchable overlays
-        // at 80% opacity at most, which let the screen behind show through. The finger stays with
-        // the handle, which the swipe started on, so this window never takes it.
-        int width = dp(SwipeMath.RADIUS + SwipeMath.THICKNESS / 2 + 24 - SwipeMath.OFFSET);
-        int height = dp(2 * (SwipeMath.HALF_HEIGHT + SwipeMath.THICKNESS / 2 + 30));
+        // Only as big as the band (and its bounce and glow), and touchable: Android draws other
+        // apps' untouchable overlays at 80% opacity at most, which let the screen behind show
+        // through. The finger stays with the handle, which the swipe started on.
+        int width = dp(SwipeMath.RADIUS + SwipeMath.THICKNESS / 2 + 60 - SwipeMath.OFFSET);
+        int height = dp(2 * (SwipeMath.HALF_HEIGHT + SwipeMath.THICKNESS / 2 + 60));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, height,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -89,45 +122,52 @@ final class SwipeMenu {
         }
         params.setTitle("Edge Panel swipe menu");
         windows.addView(notch, params);
-        ValueAnimator out = ValueAnimator.ofFloat(0f, 1f);
-        out.setDuration(220);
-        out.setInterpolator(new OvershootInterpolator(1.1f));
-        out.addUpdateListener(animation -> {
-            if (gone) return;
-            grow = (float) animation.getAnimatedValue();
-            notch.invalidate();
-        });
-        out.start();
+        notch.postInvalidateOnAnimation();
     }
 
-    /** Draws back into the edge, then goes. */
-    void dismiss() {
-        gone = true;
-        ValueAnimator in = ValueAnimator.ofFloat(grow, 0f);
-        in.setDuration(110);
-        in.addUpdateListener(animation -> { grow = (float) animation.getAnimatedValue(); notch.invalidate(); });
-        in.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                try { windows.removeView(notch); } catch (RuntimeException ignored) { }
-            }
-        });
-        in.start();
+    /** Tucks the band back into the edge with a wobble; for when the menu goes without opening anything. */
+    void dismiss() { leave(SwipeMath.NONE, null); }
+
+    /**
+     * Sends the menu off. The chosen section (if any) pops out and bursts into a few sparks while the
+     * rest tuck back into the edge; then the window goes.
+     */
+    void leave(int chosen, View haptics) {
+        if (leaving) return;
+        leaving = true;
+        leftAt = SystemClock.uptimeMillis();
+        plucked = chosen;
+        for (int i = 0; i < Layout.SLOTS; i++) {
+            appearAt[i] = Math.min(appearAt[i], leftAt);
+            if (i == chosen) { appear[i].target = 1f; lift[i].target = 2.6f; continue; }
+            appear[i].target = 0f;
+            lift[i].target = 0f;
+        }
+        if (chosen >= 0 && haptics != null && layout.haptics) {
+            haptics.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY);
+        }
+        notch.postInvalidateOnAnimation();
+        notch.postDelayed(() -> {
+            try { windows.removeView(notch); } catch (RuntimeException ignored) { }
+        }, 300);
     }
 
     /**
-     * Follows the finger (in screen pixels), stretches toward it and lights the section it's in.
+     * Follows the finger (in screen pixels) and lights the section it's heading for.
      * Returns the slot, {@link SwipeMath#NONE} or {@link SwipeMath#CANCEL}.
      */
     int track(float rawX, float rawY, View haptics) {
         double inward = (onRight ? screenWidth - rawX : rawX) / density();
         double down = (rawY - startY) / density(); // from where the finger began, even if the band moved to fit
+        fingerInward = inward;
+        fingerDown = down;
         if (SwipeMath.isOut(inward, down)) wentOut = true;
         int now = SwipeMath.pick(inward, down, active, wentOut);
         if (now != slot) {
             slot = now;
             if (now >= 0 && layout.haptics && haptics != null) haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
-        notch.invalidate();
+        notch.postInvalidateOnAnimation();
         return slot;
     }
 
@@ -135,18 +175,18 @@ final class SwipeMenu {
 
     /**
      * The drawing: a curved band, "(" on the right edge or ")" on the left, in separate solid
-     * sections with small gaps. The section the finger is in pops out toward it and grows a little.
+     * sections with small gaps. Sections unfurl one after another with a bounce, the one being
+     * chosen springs out with a glow while its icon hops and wobbles, and the rest lean back.
      */
     private final class Notch extends View {
         private static final float GAP = 4, LIFT = 8, GROW = 6, ROUND = 7; // dp
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint spark = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Path piece = new Path();
-        private final float[] lift = new float[Layout.SLOTS];
         private final int[] at = new int[2];
-        private float edgeX, oy, across, along;
+        private float edgeX, oy, across, along, shiftIn, shiftDown;
 
         Notch(Context context) {
             super(context);
@@ -155,66 +195,125 @@ final class SwipeMenu {
             rim.setPathEffect(corners);
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(Math.max(1, dp(1)));
-            halo.setPathEffect(corners);
-            halo.setStyle(Paint.Style.STROKE);
-            halo.setStrokeJoin(Paint.Join.ROUND);
-            halo.setStrokeWidth(dp(12));
-            halo.setColor(0x40000000);
+            spark.setStyle(Paint.Style.FILL);
             text.setTextSize(dp(12));
             text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             text.setTextAlign(Paint.Align.CENTER);
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            if (grow <= 0.01f) return;
+            long now = SystemClock.uptimeMillis();
+            float seconds = lastFrame == 0 ? 0.016f : Math.min(0.032f, (now - lastFrame) / 1000f);
+            lastFrame = now;
+            boolean moving = step(now, seconds);
+
             getLocationOnScreen(at);
             edgeX = onRight ? screenWidth - at[0] : -at[0];
             oy = originY - at[1];
-            // Growing out of the handle: it starts as a short line on the edge and bows out.
-            across = grow;
-            along = 0.55f + 0.45f * Math.min(1f, grow);
-            // The chosen section eases out; the others ease back.
-            boolean moving = false;
-            for (int i = 0; i < Layout.SLOTS; i++) {
-                float target = i == slot ? 1f : 0f;
-                lift[i] += (target - lift[i]) * 0.35f;
-                if (Math.abs(target - lift[i]) > 0.01f) moving = true; else lift[i] = target;
-            }
+            shiftIn = leanIn.value;
+            shiftDown = leanDown.value;
             double span = SwipeMath.SPAN, gap = Math.toDegrees(GAP / SwipeMath.RADIUS) / 2;
             int accent = Style.accent(layout);
-            int alpha = Math.round(255 * Math.min(1f, Math.max(0f, (grow - 0.45f) / 0.55f)));
-            // Draw the chosen section last, so it sits on top as it grows.
+            float leftFor = leaving ? (now - leftAt) / 1000f : 0f;
+            // Draw the chosen section last, so it sits on top as it pops out.
             for (int pass = 0; pass < 2; pass++) {
                 for (int i = 0; i < Layout.SLOTS; i++) {
-                    if (sections[i] == null || (i == slot) != (pass == 1)) continue;
+                    int chosen = leaving ? plucked : slot;
+                    if (sections[i] == null || (i == chosen) != (pass == 1)) continue;
+                    float shown = appear[i].value;
+                    if (shown <= 0.01f) continue;
+                    across = shown;
+                    along = 0.6f + 0.4f * Math.min(1.2f, shown);
+                    float pop = lift[i].value;
+                    float fade = leaving && i == plucked ? Math.max(0f, 1f - leftFor / 0.22f) : 1f;
+                    if (fade <= 0f) continue;
                     double from = Math.max(-span, sections[i][0] + (sections[i][0] <= -90 ? 0 : gap));
                     double to = Math.min(span, sections[i][1] - (sections[i][1] >= 90 ? 0 : gap));
-                    double middleLine = SwipeMath.RADIUS + LIFT * lift[i];
-                    double half = SwipeMath.THICKNESS / 2 + GROW / 2 * lift[i];
+                    double middleLine = SwipeMath.RADIUS + LIFT * pop;
+                    double half = SwipeMath.THICKNESS / 2 + GROW / 2 * Math.max(-0.5f, pop);
                     section(from, to, middleLine, half, from <= -span, to >= span);
-                    canvas.drawPath(piece, halo);
-                    boolean on = lift[i] > 0.5f;
-                    fill.setColor(blend(0xff2a2a2e, accent, lift[i]));
+                    float on = Math.max(0f, Math.min(1f, pop));
+                    // A soft shadow under each section; the chosen one glows in the accent instead.
+                    int glow = on > 0.05f ? (accent & 0x00ffffff) | (Math.round(0x99 * on * fade) << 24) : 0x55000000;
+                    fill.setShadowLayer(dp(on > 0.05f ? 16 : 9), 0, on > 0.05f ? 0 : dp(3), glow);
+                    fill.setColor(blend(0xff2a2a2e, accent, on));
+                    fill.setAlpha(Math.round(255 * fade));
                     canvas.drawPath(piece, fill);
-                    rim.setColor(on ? Style.mix(accent, 0xffffffff, 0.45f, 0xff) : 0x66ffffff);
+                    rim.setColor(on > 0.5f ? Style.mix(accent, 0xffffffff, 0.45f, 0xff) : 0x66ffffff);
+                    rim.setAlpha(Math.round(rim.getAlpha() * fade));
                     canvas.drawPath(piece, rim);
 
-                    // The icon and name, in the middle of the section.
+                    // The icon and name, in the middle of the section. The chosen icon hops up a
+                    // little and wobbles as its spring settles.
                     double middle = (Math.max(-span, sections[i][0]) + Math.min(span, sections[i][1])) / 2;
                     float cx = px(middle, middleLine), cy = py(middle, middleLine);
+                    int alpha = Math.round(255 * fade * Math.min(1f, Math.max(0f, (shown - 0.5f) / 0.5f)));
                     int size = dp(tinted[i] ? 24 : 28);
+                    float hop = 1f + 0.22f * Math.max(0f, pop);
+                    float wobble = Math.max(-14f, Math.min(14f, -lift[i].velocity * 0.9f));
+                    canvas.save();
+                    canvas.rotate(onRight ? wobble : -wobble, cx, cy - size / 2f);
+                    canvas.scale(hop, hop, cx, cy);
                     Drawable icon = icons[i];
                     icon.setBounds(Math.round(cx - size / 2f), Math.round(cy - size + dp(3)), Math.round(cx + size / 2f), Math.round(cy + dp(3)));
-                    if (tinted[i]) icon.setTint(on ? Style.BLACK : Style.INK);
+                    if (tinted[i]) icon.setTint(on > 0.5f ? Style.BLACK : Style.INK);
                     icon.setAlpha(alpha);
                     icon.draw(canvas);
-                    text.setColor(on ? Style.BLACK : Style.INK);
+                    canvas.restore();
+                    text.setColor(on > 0.5f ? Style.BLACK : Style.INK);
                     text.setAlpha(alpha);
                     CharSequence name = TextUtils.ellipsize(labels[i], text, dp(SwipeMath.THICKNESS - 8), TextUtils.TruncateAt.END);
                     canvas.drawText(name, 0, name.length(), cx, cy + dp(18), text);
+
+                    if (leaving && i == plucked) sparks(canvas, cx, cy - dp(6), leftFor, accent);
                 }
             }
-            if (moving) postInvalidateOnAnimation();
+            if (moving || (leaving && leftFor < 0.3f)) postInvalidateOnAnimation();
+        }
+
+        /** Moves every spring on; returns whether anything is still moving. */
+        private boolean step(long now, float seconds) {
+            boolean moving = false;
+            for (int i = 0; i < Layout.SLOTS; i++) {
+                if (!active[i]) continue;
+                if (!leaving && now >= appearAt[i]) appear[i].target = 1f;
+                if (!leaving) {
+                    // The chosen section pops out; the others lean back a touch to make room.
+                    lift[i].target = i == slot ? 1f : slot >= 0 ? -0.35f : 0f;
+                }
+                if (now < appearAt[i]) moving = true;
+                moving |= appear[i].step(seconds);
+                moving |= lift[i].step(seconds);
+            }
+            if (!leaving) {
+                leanDown.target = (float) Math.max(-12, Math.min(12, fingerDown * 0.12));
+                leanIn.target = (float) Math.max(-4, Math.min(8, (fingerInward - 64) * 0.08));
+            } else {
+                leanDown.target = 0;
+                leanIn.target = 0;
+            }
+            moving |= leanDown.step(seconds);
+            moving |= leanIn.step(seconds);
+            return moving;
+        }
+
+        /** A ring and a few dots bursting out of the chosen section as it opens. */
+        private void sparks(Canvas canvas, float cx, float cy, float seconds, int accent) {
+            float t = Math.min(1f, seconds / 0.28f), ease = 1f - (1f - t) * (1f - t);
+            int alpha = Math.round(230 * (1f - t));
+            if (alpha <= 0) return;
+            spark.setStyle(Paint.Style.STROKE);
+            spark.setStrokeWidth(dp(3) * (1f - t) + 1);
+            spark.setColor(accent);
+            spark.setAlpha(alpha);
+            canvas.drawCircle(cx, cy, dp(26) + dp(44) * ease, spark);
+            spark.setStyle(Paint.Style.FILL);
+            for (int k = 0; k < 7; k++) {
+                double angle = Math.toRadians(k * 360.0 / 7 + 12);
+                float distance = dp(22) + dp(62) * ease;
+                float radius = dp(4) * (1f - t) + 1;
+                canvas.drawCircle(cx + (float) Math.cos(angle) * distance, cy + (float) Math.sin(angle) * distance, radius, spark);
+            }
         }
 
         /**
@@ -254,11 +353,11 @@ final class SwipeMenu {
 
         /** From dp inward of the edge to the view's x, on whichever edge the handle is. */
         private float x(double inward) {
-            float pixels = dp((float) inward) * across;
+            float pixels = dp((float) inward) * across + dp(shiftIn) * Math.min(1f, across);
             return onRight ? edgeX - pixels : edgeX + pixels;
         }
 
-        private float y(double down) { return oy + dp((float) down) * along; }
+        private float y(double down) { return oy + dp((float) down) * along + dp(shiftDown); }
 
         private int blend(int from, int to, float share) {
             share = Math.max(0f, Math.min(1f, share));
