@@ -24,14 +24,13 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
@@ -42,6 +41,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -56,15 +56,8 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.animation.AccelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
-import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.GridLayout;
-import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -75,9 +68,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class OverlayService extends Service {
+/**
+ * The edge handle and the panel, over other apps. Styled like Message Center's side panel: a slim
+ * bar on the edge (swipe in or tap; hold and drag to move it), and a floating black card that
+ * slides out beside it over a light backdrop.
+ */
+public final class OverlayService extends Service implements PanelView.Host {
     static volatile boolean running;
     static final String STOP = "STOP";
+    /** Opens the panel right away (from settings' "Show the panel"). */
+    static final String OPEN = "dev.bags156.edgepanel.OPEN_PANEL";
     private static final String CHANNEL = "edge_panel", ALERTS = "edge_panel_alerts", TAG = "EdgePanel";
     private static final int RUNNING_NOTE = 1, STOPPED_NOTE = 2;
 
@@ -90,13 +90,17 @@ public final class OverlayService extends Service {
     private View probe;
     private boolean fullscreen, keyboard;
 
+    private View backdrop;
     private FrameLayout panel;
-    private LinearLayout card;
-    private boolean panelOnRight, closing, brightnessOpen;
-    private int page, folder = -1;
+    private boolean panelOnRight;
+    private int handleCenterY;
+    private final PanelView.State state = new PanelView.State();
     private BackCallbacks back;
 
     private boolean foreground, foregroundPending, stopping;
+    private Context themed;
+    /** When Android last took a swipe on the handle as its Back gesture (and the panel opened anyway). */
+    private long swipeTakenAt;
     private AppWidgetHost widgetHost;
     private final Map<String, Drawable> iconCache = new HashMap<>();
     private CameraManager cameras;
@@ -112,10 +116,7 @@ public final class OverlayService extends Service {
         }
     };
     private final BroadcastReceiver systemReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) closePanel(false);
-            else closePanel(true); // Home or Recent apps was pressed
-        }
+        @Override public void onReceive(Context context, Intent intent) { closePanel(); } // screen off, Home or Recent apps
     };
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { iconCache.clear(); }
@@ -153,16 +154,20 @@ public final class OverlayService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && STOP.equals(intent.getAction())) prefs.setEnabled(false);
+        String action = intent == null ? null : intent.getAction();
+        if (STOP.equals(action)) prefs.setEnabled(false);
         // A sticky restart must not turn a deliberately stopped panel back on.
         if (!prefs.enabled() || !Settings.canDrawOverlays(this)) {
             stopSelf();
             return START_NOT_STICKY;
         }
         running = true;
-        layout = prefs.layout();
-        rebuild();
+        if (!OPEN.equals(action) || handles.isEmpty()) {
+            layout = prefs.layout();
+            rebuild();
+        }
         goForeground();
+        if (OPEN.equals(action)) main.postDelayed(() -> openPanel(null, !Layout.LEFT.equals(layout.edge)), 200);
         return START_STICKY;
     }
 
@@ -217,11 +222,11 @@ public final class OverlayService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, OverlayService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_panel)
-                .setContentTitle("Edge Panel is running")
-                .setContentText("Swipe the edge handle to open your panel")
+                .setSmallIcon(R.drawable.ic_side)
+                .setContentTitle("Edge Panel is on")
+                .setContentText("Swipe in from the handle to open your panel")
                 .setContentIntent(settings).setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
+                .addAction(new Notification.Action.Builder(null, "Turn off", stop).build()).build();
     }
 
     /** Tells the person the panel stopped and gives them a one-tap way back. */
@@ -235,7 +240,7 @@ public final class OverlayService extends Service {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         manager.notify(STOPPED_NOTE, new Notification.Builder(context, ALERTS)
-                .setSmallIcon(R.drawable.ic_panel)
+                .setSmallIcon(R.drawable.ic_side)
                 .setContentTitle("Edge Panel stopped")
                 .setContentText("Tap to turn the edge handle back on.")
                 .setContentIntent(open).setAutoCancel(true).build());
@@ -244,7 +249,7 @@ public final class OverlayService extends Service {
     // ---- Edge handles -------------------------------------------------------------------------
 
     private void rebuild() {
-        closePanel(false);
+        closePanel();
         removeHandles();
         showHandles();
     }
@@ -259,56 +264,96 @@ public final class OverlayService extends Service {
 
     @SuppressLint({"ClickableViewAccessibility", "RtlHardcoded"})
     private void addHandle(boolean onRight) {
-        HandleView grip = new HandleView(this);
-        grip.setContentDescription("Open Edge Panel");
-        int color = Color.parseColor(layout.handleColor);
-        int alpha = Math.round(layout.handleOpacity * 2.55f);
-        grip.setBackground(rounded(Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)),
-                Math.min(dp(8), dp(layout.handleWidth) / 2)));
+        HandleView root = new HandleView(this);
+        root.addView(PanelView.bar(this, layout, onRight), PanelView.barPlacement(this, layout, onRight));
+        root.setContentDescription("Edge Panel. Swipe in or tap to open; hold and drag to move.");
         if (Build.VERSION.SDK_INT >= 29) {
-            // Ask Android's back gesture to leave the handle's strip alone (Android allows up to 200 dp per edge).
-            grip.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
-                    view.setSystemGestureExclusionRects(Collections.singletonList(
-                            new Rect(0, 0, view.getWidth(), view.getHeight()))));
+            // Keep this short stretch of the edge for the panel, not Android's Back swipe (Android allows up to 200 dp per edge).
+            root.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
+                    view.setSystemGestureExclusionRects(Collections.singletonList(new Rect(0, 0, view.getWidth(), view.getHeight()))));
         }
-        grip.setOnClickListener(v -> openPanel(grip, onRight));
-        grip.setOnTouchListener(new View.OnTouchListener() {
-            private float downX, downY;
-            private boolean opened;
-            @Override public boolean onTouch(View view, MotionEvent event) {
-                int action = event.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    downX = event.getRawX(); downY = event.getRawY(); opened = false;
-                } else if (action == MotionEvent.ACTION_MOVE && !opened) {
-                    float inward = (event.getRawX() - downX) * (onRight ? -1 : 1);
-                    if (inward > dp(24) && inward > Math.abs(event.getRawY() - downY)) {
-                        opened = true;
-                        openPanel(grip, onRight);
-                    }
-                } else if (action == MotionEvent.ACTION_UP) {
-                    int slop = ViewConfiguration.get(OverlayService.this).getScaledTouchSlop();
-                    if (!opened && Math.hypot(event.getRawX() - downX, event.getRawY() - downY) <= slop) view.performClick();
-                }
-                return true;
-            }
-        });
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(dp(layout.handleWidth), dp(layout.handleHeight),
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(PanelView.touchWidth(this, layout),
+                PanelView.touchHeight(this, layout), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
         params.gravity = (onRight ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP;
         int screenHeight = screen().y;
-        int y = Math.round(screenHeight * layout.handlePosition / 100f) - params.height / 2;
-        params.y = Math.max(0, Math.min(y, screenHeight - params.height));
+        params.y = clampHandle(Math.round(screenHeight * layout.handlePosition / 100f) - params.height / 2, params.height, screenHeight);
         if (Build.VERSION.SDK_INT >= 28) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
+        params.setTitle("Edge Panel handle");
+        root.setOnClickListener(v -> openPanel(root, onRight));
+        root.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY, inward, across;
+            private int startY;
+            private boolean opened, dragging, moved;
+            private final Runnable hold = () -> {
+                dragging = true;
+                root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                root.animate().scaleX(1.25f).setDuration(120).start();
+            };
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                int slop = ViewConfiguration.get(OverlayService.this).getScaledTouchSlop();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX(); downY = event.getRawY(); startY = params.y;
+                        opened = false; dragging = false; moved = false; inward = 0; across = 0;
+                        main.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (dragging) {
+                            params.y = clampHandle(startY + Math.round(event.getRawY() - downY), params.height, screen().y);
+                            try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
+                            return true;
+                        }
+                        if (Math.hypot(event.getRawX() - downX, event.getRawY() - downY) > slop) {
+                            moved = true;
+                            main.removeCallbacks(hold);
+                        }
+                        inward = (event.getRawX() - downX) * (onRight ? -1 : 1);
+                        across = Math.abs(event.getRawY() - downY);
+                        // Open early, before Android's Back swipe would take over a longer swipe.
+                        if (!opened && inward > slop && inward > across) {
+                            opened = true;
+                            openPanel(root, onRight);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        main.removeCallbacks(hold);
+                        if (dragging) {
+                            root.animate().scaleX(1f).setDuration(120).start();
+                            // Remember where it was left, as a share of the screen height.
+                            int center = params.y + params.height / 2;
+                            layout.handlePosition = Math.max(5, Math.min(95, Math.round(center * 100f / screen().y)));
+                            prefs.save(layout);
+                        } else if (event.getActionMasked() == MotionEvent.ACTION_UP && !opened && !moved) {
+                            view.performClick();
+                        } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL && !opened
+                                && inward >= 0 && across <= Math.max(slop, inward)) {
+                            // Android took this swipe for its own Back gesture: some phones (OnePlus among
+                            // them) don't leave the handle's stretch of edge alone. Open anyway, and
+                            // don't let the Back that the swipe ends in close the panel straight away.
+                            swipeTakenAt = SystemClock.uptimeMillis();
+                            openPanel(root, onRight);
+                        }
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
         try {
-            windows.addView(grip, params);
-            handles.add(grip);
+            windows.addView(root, params);
+            handles.add(root);
         } catch (RuntimeException error) {
             fail(error);
         }
+    }
+
+    private int clampHandle(int y, int height, int screenHeight) {
+        return Math.max(0, Math.min(y, screenHeight - height));
     }
 
     /**
@@ -349,7 +394,7 @@ public final class OverlayService extends Service {
 
     private void updateHandles() {
         boolean hidden = panel != null || (layout.hideInFullscreen && fullscreen) || (layout.hideWithKeyboard && keyboard);
-        for (HandleView handle : handles) handle.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        for (HandleView handle : handles) handle.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
     }
 
     private void removeHandles() {
@@ -366,30 +411,33 @@ public final class OverlayService extends Service {
     @SuppressLint("RtlHardcoded")
     private void openPanel(View from, boolean onRight) {
         if (panel != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
-        if (layout.haptics) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        if (layout.haptics && from != null) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         panelOnRight = onRight;
-        folder = -1;
-        brightnessOpen = false;
-        if (page >= layout.pages.size()) page = 0;
+        state.folder = -1;
+        state.brightness = false;
+        Point size = screen();
+        handleCenterY = from != null && from.getLayoutParams() instanceof WindowManager.LayoutParams
+                ? ((WindowManager.LayoutParams) from.getLayoutParams()).y + from.getHeight() / 2
+                : Math.round(size.y * layout.handlePosition / 100f);
+
+        // A see-through layer behind the panel: a tap there only closes the panel, never the app underneath.
+        View shade = new View(this);
+        shade.setBackgroundColor(0x26000000);
+        shade.setContentDescription("Close panel");
+        shade.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) closePanel();
+            return true;
+        });
+        WindowManager.LayoutParams shadeParams = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
+        if (Build.VERSION.SDK_INT >= 28) {
+            shadeParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        shadeParams.windowAnimations = R.style.Backdrop;
+        shadeParams.setTitle("Edge Panel backdrop");
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.argb(90, 0, 0, 0));
-        // The panel covers the screen, so a tap outside the card only closes it; it never reaches the app underneath.
-        root.setOnClickListener(v -> closePanel(true));
-        root.setOnApplyWindowInsetsListener(this::padForSystemBars);
-        card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(12), dp(12), dp(12));
-        card.setBackground(rounded(Color.rgb(25, 28, 32), dp(28)));
-        card.setClickable(true);
-        int width = cardWidth(screen().x);
-        FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT,
-                (onRight ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
-        placement.leftMargin = dp(6);
-        placement.rightMargin = dp(6);
-        root.addView(card, placement);
-        renderCard();
-
         root.setFocusableInTouchMode(true);
         root.setOnKeyListener((view, code, event) -> {
             if (code == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
@@ -398,6 +446,7 @@ public final class OverlayService extends Service {
             }
             return false;
         });
+        root.setDefaultFocusHighlightEnabled(false); // focused only to hear Back; nothing to highlight
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) {
                 view.requestFocus();
@@ -408,276 +457,117 @@ public final class OverlayService extends Service {
             }
             @Override public void onViewDetachedFromWindow(View view) { }
         });
-
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
-        if (Build.VERSION.SDK_INT >= 28) {
-            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        }
         panel = root;
+        int width = PanelView.cardWidth(this, layout, size.x);
+        root.addView(PanelView.build(ui(), layout, state, size.x, maxGridHeight(size), this, iconCache),
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = (onRight ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP;
+        params.x = dp(10);
+        params.height = measure(root, width);
+        params.y = placeY(params.height, size.y);
+        params.windowAnimations = onRight ? R.style.PanelRight : R.style.PanelLeft;
+        params.setTitle("Edge Panel");
         try {
+            windows.addView(shade, shadeParams);
+            backdrop = shade;
             windows.addView(root, params);
         } catch (RuntimeException error) {
             panel = null;
-            card = null;
+            if (backdrop != null) remove(backdrop);
+            backdrop = null;
             fail(error);
             return;
         }
         updateHandles();
-        // Slide in from the edge. Android's animation scale setting (including "Remove animations") applies.
-        card.setTranslationX((width + dp(12)) * (onRight ? 1f : -1f));
-        root.setAlpha(0f);
-        root.animate().alpha(1f).setDuration(160).start();
-        card.animate().translationX(0f).setDuration(200).setInterpolator(new DecelerateInterpolator()).start();
     }
 
-    @SuppressWarnings("deprecation")
-    private WindowInsets padForSystemBars(View view, WindowInsets insets) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-        } else {
-            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-        }
-        return insets;
+    /**
+     * The panel's views use the app's dark theme. A service otherwise gets the light default, whose
+     * focus highlight (12% black) covered the whole panel after a key press, such as Back, had taken
+     * the phone out of touch mode.
+     */
+    private Context ui() {
+        if (themed == null) themed = new ContextThemeWrapper(this, R.style.AppTheme);
+        return themed;
+    }
+
+    private int maxGridHeight(Point size) {
+        return Math.round(size.y * (size.y > size.x ? 0.5f : 0.4f));
+    }
+
+    private int measure(View root, int width) {
+        Rect safe = safeInsets();
+        int limit = screen().y - safe.top - safe.bottom - dp(32);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST));
+        return Math.min(root.getMeasuredHeight(), limit);
+    }
+
+    /** Beside the handle, centered on it where there's room, always inside the status and navigation bars. */
+    private int placeY(int height, int screenHeight) {
+        Rect safe = safeInsets();
+        int top = safe.top + dp(8), bottom = screenHeight - safe.bottom - dp(8);
+        return Math.max(top, Math.min(handleCenterY - height / 2, bottom - height));
+    }
+
+    /** Shows the panel's new page or folder, growing or shrinking from the top as Message Center's panel does. */
+    private void rerender() {
+        if (panel == null) return;
+        Point size = screen();
+        panel.removeAllViews();
+        panel.addView(PanelView.build(ui(), layout, state, size.x, maxGridHeight(size), this, iconCache),
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        WindowManager.LayoutParams params = (WindowManager.LayoutParams) panel.getLayoutParams();
+        params.height = measure(panel, params.width);
+        Rect safe = safeInsets();
+        params.y = Math.max(safe.top + dp(8), Math.min(params.y, size.y - safe.bottom - dp(8) - params.height));
+        try { windows.updateViewLayout(panel, params); } catch (RuntimeException ignored) { }
     }
 
     private void goBack() {
         if (panel == null) return;
-        if (folder >= 0) {
-            folder = -1;
-            renderCard();
-        } else {
-            closePanel(true);
-        }
-    }
-
-    private void closePanel(boolean animate) {
-        if (panel == null) return;
-        FrameLayout root = panel;
-        if (!animate || card == null) {
-            removePanel(root);
+        if (SystemClock.uptimeMillis() - swipeTakenAt < 2000) {
+            swipeTakenAt = 0; // the Back from the swipe that opened the panel
             return;
         }
-        if (closing) return;
-        closing = true;
-        card.animate().translationX((card.getWidth() + dp(12)) * (panelOnRight ? 1f : -1f))
-                .setDuration(150).setInterpolator(new AccelerateInterpolator()).start();
-        root.animate().alpha(0f).setDuration(150).withEndAction(() -> removePanel(root)).start();
+        if (state.folder >= 0) openFolder(-1);
+        else closePanel();
     }
 
-    private void removePanel(FrameLayout root) {
-        if (panel != root) return;
-        root.animate().cancel();
+    private void closePanel() {
         if (back != null && Build.VERSION.SDK_INT >= 33) back.unregister();
         back = null;
+        // Android slides the panel back out and fades the backdrop as they're removed.
+        if (panel != null) remove(panel);
+        if (backdrop != null) remove(backdrop);
         panel = null;
-        card = null;
-        closing = false;
-        folder = -1;
-        brightnessOpen = false;
-        remove(root);
+        backdrop = null;
+        state.folder = -1;
+        state.brightness = false;
         updateHandles();
     }
 
-    private int cellWidth(int screenWidth) {
-        int cell = dp(layout.iconSize + (layout.labels ? 44 : 24));
-        int widest = Math.round(screenWidth * 0.92f) - dp(36);
-        return Math.max(dp(40), Math.min(cell, widest / layout.columns));
+    // ---- What the panel's taps do -------------------------------------------------------------
+
+    @Override public void close() { closePanel(); }
+
+    @Override public void edit() { open(new Intent(this, MainActivity.class), null, "Edge Panel settings"); }
+
+    @Override public void showPage(int page) {
+        state.page = page;
+        state.folder = -1;
+        rerender();
     }
 
-    private int cardWidth(int screenWidth) { return cellWidth(screenWidth) * layout.columns + dp(24); }
-
-    private void renderCard() {
-        if (card == null) return;
-        card.removeAllViews();
-        Point size = screen();
-        int cell = cellWidth(size.x);
-        if (page >= layout.pages.size()) page = 0;
-        Layout.Page current = layout.pages.get(page);
-        List<Layout.Item> items;
-        boolean inFolder = folder >= 0 && folder < current.items.size()
-                && Layout.Item.FOLDER.equals(current.items.get(folder).type);
-        if (inFolder) {
-            Layout.Item opened = current.items.get(folder);
-            card.addView(header("‹  " + opened.label, v -> { folder = -1; renderCard(); }));
-            items = opened.items;
-        } else {
-            folder = -1;
-            if (layout.pages.size() > 1) card.addView(tabs());
-            items = current.items;
-        }
-        if (brightnessOpen) card.addView(brightnessSlider());
-
-        GridLayout grid = new GridLayout(this);
-        grid.setColumnCount(layout.columns);
-        int shown = 0;
-        for (int i = 0; i < items.size(); i++) {
-            Layout.Item item = items.get(i);
-            boolean isWidget = Layout.Item.WIDGET.equals(item.type);
-            View view = isWidget ? widget(item, cell * layout.columns) : cell(item, i);
-            if (view == null) continue; // an uninstalled app shouldn't stop the others from showing
-            GridLayout.LayoutParams params = isWidget
-                    ? new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(0, layout.columns))
-                    : new GridLayout.LayoutParams();
-            params.width = isWidget ? cell * layout.columns : cell;
-            params.height = isWidget ? dp(item.height) : ViewGroup.LayoutParams.WRAP_CONTENT;
-            grid.addView(view, params);
-            shown++;
-        }
-        if (shown == 0) {
-            TextView empty = new TextView(this);
-            empty.setText(inFolder ? "This folder is empty" : "Add apps and tools in Edge Panel settings");
-            empty.setTextColor(Color.WHITE);
-            empty.setPadding(dp(12), dp(24), dp(12), dp(24));
-            card.addView(empty);
-        } else {
-            float share = size.y > size.x ? 0.62f : 0.48f;
-            ScrollView scroll = new MaxHeightScrollView(this, Math.round(size.y * share));
-            scroll.addView(grid);
-            card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-
-        LinearLayout footer = new LinearLayout(this);
-        Button settings = new Button(this);
-        settings.setText("Settings");
-        settings.setAllCaps(false);
-        settings.setOnClickListener(v -> open(new Intent(this, MainActivity.class), null, "Edge Panel settings"));
-        Button close = new Button(this);
-        close.setText("Close");
-        close.setAllCaps(false);
-        close.setOnClickListener(v -> closePanel(true));
-        footer.addView(settings, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        footer.addView(close, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        card.addView(footer);
+    @Override public void openFolder(int index) {
+        state.folder = index;
+        rerender();
     }
 
-    private View tabs() {
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, 0, 0, dp(6));
-        for (int i = 0; i < layout.pages.size(); i++) {
-            TextView tab = new TextView(this);
-            boolean selected = i == page;
-            tab.setText(layout.pages.get(i).name);
-            tab.setTextColor(selected ? Color.WHITE : Color.rgb(148, 163, 184));
-            tab.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
-            tab.setPadding(dp(12), dp(6), dp(12), dp(6));
-            if (selected) tab.setBackground(rounded(Color.rgb(51, 60, 74), dp(14)));
-            final int index = i;
-            tab.setOnClickListener(v -> { page = index; folder = -1; renderCard(); });
-            row.addView(tab);
-        }
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.addView(row);
-        return scroll;
-    }
-
-    private View header(String text, View.OnClickListener action) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextColor(Color.WHITE);
-        view.setTextSize(16);
-        view.setTypeface(null, Typeface.BOLD);
-        view.setPadding(dp(6), dp(4), dp(6), dp(10));
-        view.setOnClickListener(action);
-        return view;
-    }
-
-    private static final class Visual {
-        final String label;
-        final Drawable icon;
-        Visual(String label, Drawable icon) { this.label = label; this.icon = icon; }
-    }
-
-    private View cell(Layout.Item item, int index) {
-        Visual visual = visual(item);
-        if (visual == null) return null;
-        LinearLayout cell = new LinearLayout(this);
-        cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setGravity(Gravity.CENTER);
-        cell.setPadding(dp(3), dp(8), dp(3), dp(8));
-        ImageView icon = new ImageView(this);
-        icon.setImageDrawable(visual.icon);
-        cell.addView(icon, new LinearLayout.LayoutParams(dp(layout.iconSize), dp(layout.iconSize)));
-        if (layout.labels) {
-            TextView name = new TextView(this);
-            name.setText(visual.label);
-            name.setTextColor(Color.WHITE);
-            name.setTextSize(13);
-            name.setMaxLines(1);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            name.setGravity(Gravity.CENTER);
-            name.setPadding(0, dp(6), 0, 0);
-            cell.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        cell.setContentDescription(visual.label);
-        cell.setFocusable(true);
-        cell.setBackgroundResource(android.R.drawable.list_selector_background);
-        cell.setOnClickListener(v -> activate(item, index, false));
-        if (Layout.Item.APP.equals(item.type)) {
-            // Long-press opens an app the other way: in a pop-up window, or full screen if it's set to pop up.
-            cell.setOnLongClickListener(v -> { activate(item, index, true); return true; });
-        }
-        return cell;
-    }
-
-    private Visual visual(Layout.Item item) {
-        int size = dp(layout.iconSize);
-        PackageManager packages = getPackageManager();
-        switch (item.type) {
-            case Layout.Item.APP: {
-                ActivityInfo info = AppCatalog.resolve(packages, item.component);
-                return info == null ? null : new Visual(info.loadLabel(packages).toString(), appIcon(info));
-            }
-            case Layout.Item.PAIR: {
-                ActivityInfo first = AppCatalog.resolve(packages, item.component);
-                ActivityInfo second = AppCatalog.resolve(packages, item.second);
-                if (first == null || second == null) return null;
-                return new Visual(first.loadLabel(packages) + " + " + second.loadLabel(packages),
-                        Icons.pair(this, appIcon(first), appIcon(second), size));
-            }
-            case Layout.Item.CONTACT:
-            case Layout.Item.WEB:
-                return new Visual(item.label, Icons.letters(this, item.label, size));
-            case Layout.Item.SHORTCUT: {
-                Drawable icon = Icons.decode(getResources(), item.icon);
-                return new Visual(item.label, icon != null ? icon : Icons.letters(this, item.label, size));
-            }
-            case Layout.Item.TOOL: {
-                Tools.Tool tool = Tools.find(item.tool);
-                return tool == null ? null : new Visual(toolLabel(tool), Icons.symbol(this, tool.symbol, size));
-            }
-            case Layout.Item.FOLDER: {
-                List<Drawable> icons = new ArrayList<>();
-                for (Layout.Item child : item.items) {
-                    if (icons.size() == 4) break;
-                    Visual shown = visual(child);
-                    if (shown != null) icons.add(shown.icon);
-                }
-                return new Visual(item.label, Icons.folder(this, icons, size));
-            }
-            default:
-                return null;
-        }
-    }
-
-    private Drawable appIcon(ActivityInfo info) {
-        String key = info.packageName + "/" + info.name;
-        Drawable icon = iconCache.get(key);
-        if (icon == null) {
-            icon = info.loadIcon(getPackageManager());
-            iconCache.put(key, icon);
-        }
-        Drawable.ConstantState state = icon.getConstantState();
-        return state != null ? state.newDrawable(getResources()) : icon;
-    }
-
-    private String toolLabel(Tools.Tool tool) {
+    @Override public String toolLabel(Tools.Tool tool) {
         ContentResolver resolver = getContentResolver();
         switch (tool.id) {
             case "flashlight":
@@ -702,7 +592,7 @@ public final class OverlayService extends Service {
     // ---- Widgets ------------------------------------------------------------------------------
 
     @SuppressWarnings("deprecation")
-    private View widget(Layout.Item item, int width) {
+    @Override public View widget(Layout.Item item, int width) {
         AppWidgetProviderInfo info = widgetHost == null ? null
                 : AppWidgetManager.getInstance(this).getAppWidgetInfo(item.widgetId);
         if (info == null) {
@@ -731,7 +621,7 @@ public final class OverlayService extends Service {
 
     // ---- Opening things -----------------------------------------------------------------------
 
-    private void activate(Layout.Item item, int index, boolean alternate) {
+    @Override public void activate(Layout.Item item, int index, boolean alternate) {
         switch (item.type) {
             case Layout.Item.APP: openApp(item.component, item.popup != alternate); break;
             case Layout.Item.PAIR: openPair(item); break;
@@ -739,7 +629,7 @@ public final class OverlayService extends Service {
             case Layout.Item.WEB: open(new Intent(Intent.ACTION_VIEW, Uri.parse(item.url)), null, item.label); break;
             case Layout.Item.SHORTCUT: openShortcut(item); break;
             case Layout.Item.TOOL: runTool(item.tool); break;
-            case Layout.Item.FOLDER: folder = index; renderCard(); break;
+            case Layout.Item.FOLDER: openFolder(index); break;
             default: break;
         }
     }
@@ -829,7 +719,7 @@ public final class OverlayService extends Service {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             // Launch while the panel is still on screen, right after the person touched it.
             startActivity(intent, options);
-            closePanel(false);
+            closePanel();
             return true;
         } catch (RuntimeException error) {
             prefs.recordError("Could not open " + what + ": " + error.getMessage());
@@ -842,7 +732,7 @@ public final class OverlayService extends Service {
         if (preferred != null) {
             try {
                 startActivity(new Intent(preferred).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                closePanel(false);
+                closePanel();
                 return;
             } catch (RuntimeException ignored) {
                 // Some phones leave out the small settings panels; open the full settings page instead.
@@ -862,7 +752,7 @@ public final class OverlayService extends Service {
                 AudioManager audio = getSystemService(AudioManager.class);
                 if (audio != null) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME,
                         AudioManager.FLAG_SHOW_UI);
-                closePanel(true);
+                closePanel();
                 break;
             }
             case "sound_mode": cycleRinger(); break;
@@ -873,7 +763,7 @@ public final class OverlayService extends Service {
             case "nfc": openSetting(panels ? Settings.Panel.ACTION_NFC : null, Settings.ACTION_NFC_SETTINGS, "NFC settings"); break;
             case "settings": openSetting(null, Settings.ACTION_SETTINGS, "Settings"); break;
             case "brightness":
-                if (canWriteSettings()) { brightnessOpen = !brightnessOpen; renderCard(); }
+                if (canWriteSettings()) { state.brightness = !state.brightness; rerender(); }
                 break;
             case "auto_brightness":
                 if (canWriteSettings()) {
@@ -900,7 +790,7 @@ public final class OverlayService extends Service {
             toast("The flashlight is in use by another app");
             return;
         }
-        renderCard();
+        rerender();
     }
 
     private void watchTorch() {
@@ -936,7 +826,7 @@ public final class OverlayService extends Service {
             toast("Turn off Do Not Disturb first");
             return;
         }
-        renderCard();
+        rerender();
     }
 
     private boolean canWriteSettings() {
@@ -956,18 +846,21 @@ public final class OverlayService extends Service {
             toast("Android didn't allow that change");
             return;
         }
-        renderCard();
+        rerender();
     }
 
-    private View brightnessSlider() {
+    @Override public View brightness() {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(6), 0, dp(6), dp(8));
+        row.setPadding(dp(14), 0, dp(10), dp(8));
         TextView sun = new TextView(this);
         sun.setText("☀️");
         sun.setTextSize(18);
         SeekBar bar = new SeekBar(this);
         bar.setContentDescription("Screen brightness");
+        int accent = Style.accent(layout);
+        bar.setProgressTintList(ColorStateList.valueOf(accent));
+        bar.setThumbTintList(ColorStateList.valueOf(accent));
         bar.setMax(255);
         bar.setProgress(Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -1014,7 +907,7 @@ public final class OverlayService extends Service {
             open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), null, "Accessibility settings");
             return;
         }
-        closePanel(false);
+        closePanel();
         // Give the panel a moment to leave the screen so it isn't in the screenshot or in the way.
         main.postDelayed(() -> {
             if (!PanelAccessibility.perform(action)) toast("Android didn't run that action");
@@ -1056,11 +949,18 @@ public final class OverlayService extends Service {
         return new Point(metrics.widthPixels, metrics.heightPixels);
     }
 
-    private GradientDrawable rounded(int color, int radius) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(radius);
-        return drawable;
+    /** The status bar, navigation bar and camera cutout, which the panel stays clear of. */
+    private Rect safeInsets() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                android.graphics.Insets safe = windows.getMaximumWindowMetrics().getWindowInsets()
+                        .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                return new Rect(safe.left, safe.top, safe.right, safe.bottom);
+            } catch (RuntimeException ignored) {
+                // Use the usual bar heights below.
+            }
+        }
+        return new Rect(0, dp(32), 0, dp(48));
     }
 
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show(); }
@@ -1078,7 +978,7 @@ public final class OverlayService extends Service {
         try { unregisterReceiver(systemReceiver); } catch (RuntimeException ignored) { }
         try { unregisterReceiver(packageReceiver); } catch (RuntimeException ignored) { }
         main.removeCallbacksAndMessages(null);
-        closePanel(false);
+        closePanel();
         removeHandles();
         if (widgetHost != null) {
             try { widgetHost.stopListening(); } catch (RuntimeException ignored) { }
@@ -1091,8 +991,8 @@ public final class OverlayService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    /** The edge handle. Reports when its window is actually on screen. */
-    static final class HandleView extends View {
+    /** The edge handle's touch strip. Reports when its window is actually on screen. */
+    static final class HandleView extends FrameLayout {
         Runnable onShown;
         HandleView(Context context) { super(context); }
         @Override protected void onWindowVisibilityChanged(int visibility) {
@@ -1104,16 +1004,5 @@ public final class OverlayService extends Service {
             }
         }
         @Override public boolean performClick() { return super.performClick(); }
-    }
-
-    /** A scroll view that grows with its content up to a limit, then scrolls. */
-    static final class MaxHeightScrollView extends ScrollView {
-        private final int maxHeight;
-        MaxHeightScrollView(Context context, int maxHeight) { super(context); this.maxHeight = maxHeight; }
-        @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            int mode = MeasureSpec.getMode(heightSpec);
-            int limit = mode == MeasureSpec.UNSPECIFIED ? maxHeight : Math.min(MeasureSpec.getSize(heightSpec), maxHeight);
-            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
-        }
     }
 }

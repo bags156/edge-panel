@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Run by .github/workflows/screenshots.yml inside a booted emulator. Installs the debug APK, seeds a
+# sample layout (debug builds only), and captures the settings screens and the live panel.
+set -uo pipefail
+
+PKG=dev.bags156.edgepanel
+OUT=shots
+mkdir -p "$OUT"
+
+adb shell settings put system screen_off_timeout 1800000 || true
+adb shell svc power stayon true || true
+adb shell wm dismiss-keyguard || true
+adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+
+shoot() {
+  sleep "${2:-3}"
+  adb exec-out screencap -p > "$OUT/$1.png"
+  echo "captured $1"
+}
+
+scroll_down() { adb shell input swipe 540 1900 540 700 600; }
+
+# Taps the centre of the first on-screen element whose text contains $1.
+tap_text() {
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml > ui.xml
+  local point
+  point=$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+needle = sys.argv[1]
+try:
+    nodes = list(ET.parse("ui.xml").iter("node"))
+except ET.ParseError:
+    nodes = []
+for node in nodes:
+    if needle in (node.get("text") or "") or needle == (node.get("content-desc") or ""):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+PY
+)
+  if [ -n "$point" ]; then adb shell input tap $point; else echo "text not found: $1"; fi
+}
+
+launch() { adb shell am start -W -n "$PKG/.MainActivity" "$@" > /dev/null; }
+
+# Settings with a sample layout.
+adb shell am force-stop "$PKG"
+launch -a dev.bags156.edgepanel.DEMO
+shoot 01-settings-top 5
+scroll_down; shoot 02-settings-middle 2
+scroll_down; shoot 03-settings-bottom 2
+
+# Look: the pinned live preview and its controls, then a new color.
+adb shell am force-stop "$PKG"; launch --es screen look
+shoot 04-look 4
+tap_text "Lavender"
+shoot 05-look-lavender 3
+scroll_down; shoot 06-look-controls 2
+
+# A page's editor and the app picker.
+adb shell am force-stop "$PKG"; launch --es screen page
+shoot 07-page 4
+scroll_down; sleep 1
+tap_text "Choose from everything installed."
+shoot 08-app-picker 3
+adb shell input keyevent KEYCODE_BACK; sleep 1
+
+# The real panel over the home screen: turn it on, go home, and tap the handle as a person would.
+launch -a dev.bags156.edgepanel.SHOW_PANEL
+sleep 3
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 1
+SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+W=${SIZE%x*}; H=${SIZE#*x}
+adb shell input tap $((W - 12)) $((H / 2))
+shoot 09-panel 3
+# Which of our windows is on top, and their alpha, for checking the panel sits above its backdrop.
+adb shell dumpsys window windows > "$OUT/windows-full.txt" || true
+adb shell dumpsys SurfaceFlinger > "$OUT/surfaceflinger.txt" || true
+# Tapping an app in the panel should open it (and close the panel): Clock, the first icon of the second row.
+adb shell input tap $((W * 474 / 1000)) $((H * 491 / 1000))
+shoot 09b-after-tap 3
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+adb shell input keyevent KEYCODE_BACK
+shoot 10-handle 3
+# Swiping in from the edge, as a person would, should open the panel too (the emulator uses gesture
+# navigation, so Android's Back swipe is watching the same edge).
+adb shell input swipe $((W - 3)) $((H / 2)) $((W - 330)) $((H / 2 + 10)) 220
+shoot 10b-swipe 2
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell input swipe $((W - 3)) $((H / 2)) $((W - 330)) $((H / 2 + 10)) 60
+shoot 10c-fast-swipe 2
+adb shell input keyevent KEYCODE_HOME; sleep 2
+
+# The preview's Tools page and a folder, in the new color.
+adb shell am force-stop "$PKG"; launch; sleep 3
+tap_text "Tools"
+shoot 11-preview-tools 2
+adb shell am force-stop "$PKG"; launch; sleep 3
+tap_text "More"
+shoot 12-preview-folder 2
+
+# "Apps from a screenshot", run on the panel screenshot taken above (debug builds read it from files/shot.png).
+adb push "$OUT/09-panel.png" /data/local/tmp/shot.png > /dev/null
+adb shell "run-as $PKG mkdir -p files"
+adb shell "cat /data/local/tmp/shot.png | run-as $PKG sh -c 'cat > files/shot.png'"
+adb shell "run-as $PKG ls -l files" || true
+adb shell am force-stop "$PKG"
+launch -a dev.bags156.edgepanel.TEST_IMPORT
+shoot 13-import-found 12
+mkdir -p "$OUT/icons"
+for f in $(adb shell run-as "$PKG" ls files/icons 2>/dev/null | tr -d '\r'); do
+  adb exec-out run-as "$PKG" cat "files/icons/$f" > "$OUT/icons/$f"
+done
+
+adb shell dumpsys activity services "$PKG" | head -40 > "$OUT/service.txt" || true
+adb logcat -d -s EdgePanel AndroidRuntime > "$OUT/logcat.txt" || true

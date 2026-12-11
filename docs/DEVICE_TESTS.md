@@ -16,6 +16,7 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Move pins up/down, close and reopen Settings | Chosen order persists |
 | Restart service several times | One handle, with no duplicate windows |
 | Swipe inward on left and right edges | Panel opens without launching an underlying app |
+| Short, quick swipe in from the handle with gesture navigation on | Panel opens and stays open; the app underneath doesn't go back |
 | Tap handle, tap Close, tap outside | Opens and dismisses predictably |
 | Open an app from the panel | Correct app opens; panel closes |
 | Uninstall one pinned app | Other pins still work; missing pin can be removed in Settings |
@@ -44,6 +45,11 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Each quick tool | Works, or explains which permission it needs |
 | Widget | Shows live content; its buttons work; Change height applies |
 | Long-press an app; app pair | Pop-up window or split screen if ColorOS supports it; otherwise opens normally |
+| Hold the handle, then drag it up or down | It follows your finger and stays where you let go |
+| Change color, thickness, length, columns, icon size | The preview follows while dragging; the real handle and panel update after letting go |
+| Show the panel | The panel slides out over settings, beside the handle |
+| Apps from a screenshot of the Panels app | Its apps are checked in the same order; mistakes can be unchecked before saving |
+| Apps from a home screen screenshot with themed (monochrome) icons | Few or no matches; choosing by hand still works |
 | Update with same signing key | Pins persist without uninstalling |
 | Back up, change pages/items/look, restore | Preview shows saved count/edge; confirmed restore returns original order and leaves panel stopped |
 | Cancel the file picker or restore confirmation | Current layout and running service remain unchanged |

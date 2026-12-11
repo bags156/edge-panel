@@ -1,0 +1,332 @@
+package dev.bags156.edgepanel;
+
+import android.content.Context;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Builds the panel card in Message Center's side panel style. The overlay service shows it over
+ * other apps; the settings screen shows the same card as a live preview.
+ */
+final class PanelView {
+    /** What the card's taps do, and live details only the running panel knows. */
+    interface Host {
+        void activate(Layout.Item item, int index, boolean alternate);
+        void close();
+        void edit();
+        void showPage(int page);
+        /** Opens a folder by its index on the page, or goes back to the page with -1. */
+        void openFolder(int index);
+        String toolLabel(Tools.Tool tool);
+        /** A widget's live view, or null to show a placeholder. */
+        View widget(Layout.Item item, int width);
+        /** The brightness slider, or null where it can't work. */
+        View brightness();
+    }
+
+    /** Which page and folder are showing, and whether the brightness slider is open. */
+    static final class State {
+        int page, folder = -1;
+        boolean brightness;
+    }
+
+    static int cellWidth(Context c, Layout layout, int screenWidth) {
+        int cell = Style.dp(c, layout.iconSize + (layout.labels ? 28 : 18));
+        int widest = Math.min(Style.dp(c, 440), screenWidth - Style.dp(c, 48)) - Style.dp(c, 12);
+        return Math.max(Style.dp(c, 40), Math.min(cell, widest / layout.columns));
+    }
+
+    static int cardWidth(Context c, Layout layout, int screenWidth) {
+        int grid = cellWidth(c, layout, screenWidth) * layout.columns + Style.dp(c, 12);
+        return Math.max(grid, Math.min(Style.dp(c, 216), screenWidth - Style.dp(c, 48)));
+    }
+
+    static LinearLayout build(Context c, Layout layout, State state, int screenWidth, int maxGridHeight,
+                              Host host, Map<String, Drawable> icons) {
+        int accent = Style.accent(layout);
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
+        GradientDrawable look = Style.shape(Style.background(layout), dp(c, 24));
+        look.setStroke(Math.max(1, dp(c, 1) / 2), Style.EDGE);
+        card.setBackground(look);
+        card.setClickable(true); // taps between icons stay in the panel instead of closing it
+        card.setFocusable(View.NOT_FOCUSABLE);
+        card.setDefaultFocusHighlightEnabled(false);
+
+        if (state.page >= layout.pages.size()) state.page = 0;
+        Layout.Page page = layout.pages.get(state.page);
+        Layout.Item folder = state.folder >= 0 && state.folder < page.items.size()
+                && Layout.Item.FOLDER.equals(page.items.get(state.folder).type) ? page.items.get(state.folder) : null;
+        if (folder == null) state.folder = -1;
+
+        // Header: a back arrow in a folder, the title or the page tabs, and close.
+        LinearLayout top = new LinearLayout(c);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setMinimumHeight(dp(c, 44));
+        if (folder != null) {
+            top.addView(control(c, R.drawable.ic_back, "Back to " + page.name, () -> host.openFolder(-1)),
+                    new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
+            top.addView(title(c, folder.label), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        } else if (layout.pages.size() > 1) {
+            LinearLayout tabs = new LinearLayout(c);
+            tabs.setPadding(dp(c, 8), 0, dp(c, 4), 0);
+            for (int i = 0; i < layout.pages.size(); i++) {
+                final int index = i;
+                TextView tab = tab(c, layout.pages.get(i).name, i == state.page, accent);
+                tab.setOnClickListener(v -> host.showPage(index));
+                LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 32));
+                if (i > 0) at.setMarginStart(dp(c, 6));
+                tabs.addView(tab, at);
+            }
+            HorizontalScrollView scroll = new HorizontalScrollView(c);
+            scroll.setHorizontalScrollBarEnabled(false);
+            scroll.addView(tabs);
+            top.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        } else {
+            TextView title = title(c, page.name);
+            title.setPadding(dp(c, 14), 0, 0, 0);
+            top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        top.addView(control(c, R.drawable.ic_close, "Close panel", host::close), new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
+        card.addView(top);
+        View rule = new View(c);
+        rule.setBackgroundColor(Style.RULE);
+        LinearLayout.LayoutParams ruleAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(c, 1) / 2));
+        ruleAt.setMargins(dp(c, 14), dp(c, 2), dp(c, 14), dp(c, 4));
+        card.addView(rule, ruleAt);
+
+        if (state.brightness) {
+            View slider = host.brightness();
+            if (slider != null) card.addView(slider);
+        }
+
+        List<Layout.Item> items = folder != null ? folder.items : page.items;
+        int cell = cellWidth(c, layout, screenWidth);
+        GridLayout grid = new GridLayout(c);
+        grid.setColumnCount(layout.columns);
+        int shown = 0;
+        for (int i = 0; i < items.size(); i++) {
+            Layout.Item item = items.get(i);
+            boolean isWidget = Layout.Item.WIDGET.equals(item.type);
+            View view = isWidget ? widget(c, layout, item, cell * layout.columns, host) : cell(c, layout, item, i, host, icons);
+            if (view == null) continue; // an uninstalled app shouldn't stop the others from showing
+            GridLayout.LayoutParams params = isWidget
+                    ? new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(0, layout.columns))
+                    : new GridLayout.LayoutParams();
+            params.width = isWidget ? cell * layout.columns : cell;
+            params.height = isWidget ? dp(c, item.height) : ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (isWidget) params.setMargins(0, dp(c, 4), 0, dp(c, 4));
+            grid.addView(view, params);
+            shown++;
+        }
+        if (shown == 0) {
+            TextView empty = Style.text(c, folder != null ? "This folder is empty." : "Nothing here yet. Tap Edit panel to add apps.",
+                    14, Style.MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(c, 18), dp(c, 22), dp(c, 18), dp(c, 22));
+            card.addView(empty);
+        } else {
+            ScrollView scroll = new MaxHeightScrollView(c, maxGridHeight);
+            scroll.setVerticalScrollBarEnabled(false);
+            FrameLayout center = new FrameLayout(c);
+            center.addView(grid, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+            scroll.addView(center);
+            card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        // The bottom row: a tonal pill, as Message Center's "Open Message Center".
+        TextView edit = Style.text(c, "Edit panel", 14, accent, true);
+        edit.setGravity(Gravity.CENTER);
+        edit.setBackground(Style.pressable(Style.mix(accent, Color.WHITE, 0f, 0x1f), dp(c, 22)));
+        edit.setOnClickListener(v -> host.edit());
+        LinearLayout.LayoutParams editAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 40));
+        editAt.setMargins(dp(c, 8), dp(c, 6), dp(c, 8), 0);
+        card.addView(edit, editAt);
+        return card;
+    }
+
+    /**
+     * The handle: a slim rounded bar in a wider, invisible touch strip, a couple of pixels in
+     * from the edge, in your accent color.
+     */
+    static View bar(Context c, Layout layout, boolean onRight) {
+        View bar = new View(c);
+        int accent = Style.accent(layout);
+        int alpha = Math.round(layout.handleOpacity * 2.55f);
+        bar.setBackground(Style.shape(Color.argb(alpha, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                dp(c, layout.handleWidth) / 2f));
+        return bar;
+    }
+
+    static int touchWidth(Context c, Layout layout) { return Math.max(dp(c, 22), dp(c, layout.handleWidth) + dp(c, 14)); }
+
+    static int touchHeight(Context c, Layout layout) { return dp(c, layout.handleHeight) + dp(c, 48); }
+
+    static FrameLayout.LayoutParams barPlacement(Context c, Layout layout, boolean onRight) {
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(dp(c, layout.handleWidth), dp(c, layout.handleHeight),
+                Gravity.CENTER_VERTICAL | (onRight ? Gravity.END : Gravity.START));
+        at.setMarginStart(onRight ? 0 : dp(c, 2));
+        at.setMarginEnd(onRight ? dp(c, 2) : 0);
+        return at;
+    }
+
+    private static TextView title(Context c, String text) {
+        TextView title = Style.text(c, text, 20, Color.WHITE, true);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Style.heading(title);
+        return title;
+    }
+
+    private static TextView tab(Context c, String name, boolean on, int accent) {
+        TextView tab = Style.text(c, name, 14, on ? accent : Style.MUTED, true);
+        tab.setGravity(Gravity.CENTER);
+        tab.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        tab.setSingleLine(true);
+        GradientDrawable look = Style.shape(on ? Style.mix(accent, Color.WHITE, 0f, 0x2e) : 0, dp(c, 18));
+        if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);
+        tab.setBackground(look);
+        tab.setSelected(on);
+        tab.setContentDescription(name + (on ? ", showing" : ""));
+        return tab;
+    }
+
+    private static View control(Context c, int icon, String label, Runnable action) {
+        ImageView view = new ImageView(c);
+        view.setImageResource(icon);
+        view.setColorFilter(Style.MUTED);
+        view.setScaleType(ImageView.ScaleType.CENTER);
+        view.setContentDescription(label);
+        view.setBackground(Style.pressable(0, dp(c, 22)));
+        view.setOnClickListener(v -> action.run());
+        return view;
+    }
+
+    static final class Visual {
+        final String label;
+        final Drawable icon;
+        Visual(String label, Drawable icon) { this.label = label; this.icon = icon; }
+    }
+
+    private static View cell(Context c, Layout layout, Layout.Item item, int index, Host host, Map<String, Drawable> icons) {
+        Visual visual = visual(c, layout, item, host, icons);
+        if (visual == null) return null;
+        LinearLayout cell = new LinearLayout(c);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(dp(c, 2), dp(c, 8), dp(c, 2), dp(c, 6));
+        cell.setBackground(Style.pressable(0, dp(c, 16)));
+        ImageView icon = new ImageView(c);
+        icon.setImageDrawable(visual.icon);
+        cell.addView(icon, new LinearLayout.LayoutParams(dp(c, layout.iconSize), dp(c, layout.iconSize)));
+        if (layout.labels) {
+            TextView name = Style.text(c, visual.label, 12, Style.TEXT, false);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(0, dp(c, 6), 0, 0);
+            cell.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        cell.setContentDescription(visual.label);
+        cell.setOnClickListener(v -> host.activate(item, index, false));
+        if (Layout.Item.APP.equals(item.type)) {
+            // Long-press opens an app the other way: in a pop-up window, or full screen if it's set to pop up.
+            cell.setOnLongClickListener(v -> { host.activate(item, index, true); return true; });
+        }
+        return cell;
+    }
+
+    private static View widget(Context c, Layout layout, Layout.Item item, int width, Host host) {
+        View live = host.widget(item, width);
+        if (live != null) return live;
+        TextView placeholder = Style.text(c, item.label, 14, Style.MUTED, true);
+        placeholder.setGravity(Gravity.CENTER);
+        placeholder.setBackground(Style.shape(0x14ffffff, dp(c, 16)));
+        return placeholder;
+    }
+
+    static Visual visual(Context c, Layout layout, Layout.Item item, Host host, Map<String, Drawable> icons) {
+        int size = dp(c, layout.iconSize);
+        PackageManager packages = c.getPackageManager();
+        switch (item.type) {
+            case Layout.Item.APP: {
+                ActivityInfo info = AppCatalog.resolve(packages, item.component);
+                return info == null ? null : new Visual(info.loadLabel(packages).toString(), appIcon(c, info, icons));
+            }
+            case Layout.Item.PAIR: {
+                ActivityInfo first = AppCatalog.resolve(packages, item.component);
+                ActivityInfo second = AppCatalog.resolve(packages, item.second);
+                if (first == null || second == null) return null;
+                return new Visual(first.loadLabel(packages) + " + " + second.loadLabel(packages),
+                        Icons.pair(c, appIcon(c, first, icons), appIcon(c, second, icons), size));
+            }
+            case Layout.Item.CONTACT:
+            case Layout.Item.WEB:
+                return new Visual(item.label, Icons.letters(c, item.label, size));
+            case Layout.Item.SHORTCUT: {
+                Drawable icon = Icons.decode(c.getResources(), item.icon);
+                return new Visual(item.label, icon != null ? icon : Icons.letters(c, item.label, size));
+            }
+            case Layout.Item.TOOL: {
+                Tools.Tool tool = Tools.find(item.tool);
+                return tool == null ? null : new Visual(host.toolLabel(tool), Icons.symbol(c, tool.symbol, size));
+            }
+            case Layout.Item.FOLDER: {
+                List<Drawable> inside = new ArrayList<>();
+                for (Layout.Item child : item.items) {
+                    if (inside.size() == 4) break;
+                    Visual shown = visual(c, layout, child, host, icons);
+                    if (shown != null) inside.add(shown.icon);
+                }
+                return new Visual(item.label, Icons.folder(c, inside, size));
+            }
+            default:
+                return null;
+        }
+    }
+
+    /** An app's icon, loaded once and shared through the cache (each view gets its own copy). */
+    static Drawable appIcon(Context c, ActivityInfo info, Map<String, Drawable> icons) {
+        String key = info.packageName + "/" + info.name;
+        Drawable icon = icons.get(key);
+        if (icon == null) {
+            icon = info.loadIcon(c.getPackageManager());
+            icons.put(key, icon);
+        }
+        Drawable.ConstantState state = icon.getConstantState();
+        return state != null ? state.newDrawable(c.getResources()) : icon;
+    }
+
+    private static int dp(Context c, float value) { return Style.dp(c, value); }
+
+    /** A scroll view that grows with its content up to a limit, then scrolls. */
+    static final class MaxHeightScrollView extends ScrollView {
+        private final int maxHeight;
+        MaxHeightScrollView(Context context, int maxHeight) { super(context); this.maxHeight = maxHeight; }
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int mode = MeasureSpec.getMode(heightSpec);
+            int limit = mode == MeasureSpec.UNSPECIFIED ? maxHeight : Math.min(MeasureSpec.getSize(heightSpec), maxHeight);
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+        }
+    }
+
+    private PanelView() {}
+}

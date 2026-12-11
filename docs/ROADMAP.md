@@ -16,7 +16,8 @@
 
 - [x] Adjustable handle height, width, color, opacity, and vertical position.
 - [x] Adjustable icon size, labels, and column count (panel width follows them).
-- [x] Searchable app picker.
+- [x] Searchable app picker with icons, and choosing apps from a screenshot.
+- [x] Message Center style: slim draggable handle, floating card, accent color, live preview in settings.
 - [ ] Drag-and-drop ordering (move up/down works today).
 - [ ] Accessibility and large-font testing.
 - [ ] Multi-window, foldable, and display-inset testing.

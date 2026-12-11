@@ -67,3 +67,28 @@ No local Android SDK was available for this iteration, so builds ran only in CI.
 been run. The new device checks in `DEVICE_TESTS.md` cover Back on Android 16, outside taps, background restarts,
 auto-start, renamed apps, every item type and each quick tool. Pop-up windows, app pairs, and hiding in full-screen
 apps or with the keyboard depend on what ColorOS allows and are marked experimental in the app.
+
+## Message Center style, live preview, apps from a screenshot — version 0.5.0
+
+Recorded on December 11, 2026 from GitHub Actions on branch `claude/panel-redesign`.
+
+- The icon matcher's JVM tests ran locally and in CI: a 12-icon grid in reading order, icons from 26 to 72 px,
+  a plain screen (no matches), text and photo-like areas (no false matches), a full 1080 × 2400 screenshot
+  shrunk to the working size, white look-alike icons told apart, and a screenshot 13% darker than the icons.
+  A local stress check over 40 random screenshots with 150 installed icons found 409 of 410 placed icons, in
+  order, with 3 extra matches in total, which the confirmation list lets you uncheck.
+- Layout tests cover moving 0.4.0 layouts to the new look only where they still had 0.4.0's defaults.
+- `:app:testDebugUnitTest`, `:app:assembleDebug` and `:app:lintDebug` passed in CI.
+- The UI screenshots workflow boots an API 34 emulator (gesture navigation) with a sample layout and captures
+  settings, the look screen, a page, the app picker and the live panel over the home screen. On it:
+  - tapping the handle, a slow edge swipe and a fast (60 ms) edge swipe each opened the panel;
+  - tapping Clock in the panel opened Clock and closed the panel;
+  - the panel's whites measure 255. Before the fix they measured 224: after a key press (such as Back) Android
+    drew its light-theme focus highlight, 12% black, over the whole panel;
+  - "Apps from a screenshot", run on the emulator's own panel screenshot, found 11 apps in about 2.6 s: all 8
+    apps in the panel, the 3 dock apps not hidden by it, plus the search bar's microphone (Voice Search). It
+    left out the dock icon under a badge and the tiny icons inside the folder.
+
+Not yet checked on the OnePlus 15: edge swipes with OxygenOS's own Back gesture, dragging the handle, the panel's
+slide animation, and matching against a real Panels screenshot (icon shapes and themed icons can differ from what
+Android reports to apps).
