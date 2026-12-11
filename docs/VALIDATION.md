@@ -92,3 +92,24 @@ Recorded on December 11, 2026 from GitHub Actions on branch `claude/panel-redesi
 Not yet checked on the OnePlus 15: edge swipes with OxygenOS's own Back gesture, dragging the handle, the panel's
 slide animation, and matching against a real Panels screenshot (icon shapes and themed icons can differ from what
 Android reports to apps).
+
+## Tap-away, 24 apps, reliable saving — version 0.5.1
+
+Reported on the OnePlus 15 with 0.5.0: icons too big, chosen apps not saving, and tapping beside the panel not
+closing it.
+
+- Cause of tap-away: the panel window was focusable and touch-modal, so it took every touch on the screen and the
+  backdrop under it never saw one. It is now `FLAG_NOT_TOUCH_MODAL` with `FLAG_WATCH_OUTSIDE_TOUCH`.
+- Likely cause of lost saves: settings replaced its layout in memory whenever the screen came back (photo picker,
+  another app), while an open sheet still edited the old one. Settings now keeps its layout unless the stored one
+  changed elsewhere, and Save confirms the count.
+- Layout tests: 0.5.0 layouts at three columns move to four, icons over 44 dp shrink to 44 dp, and later choices
+  stay. `:app:testDebugUnitTest`, `:app:assembleDebug` and `:app:lintDebug` passed in CI.
+- Emulator (API 34), checked from the stored layout after each step:
+  - Choose apps → check Google → Save: Google stored at the end of the page.
+  - Choose apps → uncheck Calendar → Save: Calendar removed.
+  - Apps from a screenshot on the panel screenshot: found all 9 apps in the panel; Save added Calendar back.
+  - A tap beside the open panel closed it. Edge swipes and tapping an app still work.
+  - The panel shows four across with 44 dp icons.
+
+Not yet checked on the OnePlus 15: all of the above on ColorOS, and edge swipes with its Back gesture.
