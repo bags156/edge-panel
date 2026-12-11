@@ -82,7 +82,7 @@ public final class MainActivity extends Activity {
     static final String DEMO = "dev.bags156.edgepanel.DEMO";
     /** Debug builds only: runs "Apps from a screenshot" on files/shot.png, for emulator checks. */
     static final String TEST_IMPORT = "dev.bags156.edgepanel.TEST_IMPORT";
-    private static final int NOTIFY_PERMISSION = 10, CALL_PERMISSION = 11;
+    private static final int NOTIFY_PERMISSION = 10, CALL_PERMISSION = 11, CONTACTS_PERMISSION = 12;
     private static final int EXPORT = 20, IMPORT = 21, CONTACT = 22, SHORTCUT = 23, BIND_WIDGET = 24, CONFIGURE_WIDGET = 25, SCREENSHOT = 26;
     private static final int HOME = 0, PAGE = 1, FOLDER = 2, LOOK = 3;
 
@@ -146,6 +146,7 @@ public final class MainActivity extends Activity {
     @Override public void onResume() {
         super.onResume();
         render();
+        fillContactPhotos(false);
         if (restartRequested) {
             restartRequested = false;
             turnOn(false);
@@ -299,6 +300,10 @@ public final class MainActivity extends Activity {
                 "If the handle disappears, allow background activity here.", "",
                 () -> tryStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
 
+        row(permissions, R.drawable.ic_person, Style.GREEN, "Contact photos",
+                "Shows the photos of contacts you add to the panel. Reads nothing else.",
+                canReadContacts() ? "On" : "Off", this::askContactPhotos);
+
         LinearLayout backup = group("Backup");
         row(backup, R.drawable.ic_upload, Style.BLUE, "Back up layout", "Save your pages and look to a file.", null, () -> {
             try {
@@ -336,6 +341,10 @@ public final class MainActivity extends Activity {
         body.addView(previewStage(pageIndex, 280), stageParams());
         LinearLayout items = group("On this page · tap one to change it");
         itemRows(items, page.items, false);
+        if (!canReadContacts() && hasContactWithoutPhoto(page.items)) {
+            row(items, R.drawable.ic_person, Style.GREEN, "Show contact photos", "Lets Edge Panel read your contacts' photos.", null,
+                    this::askContactPhotos);
+        }
         if (isWidgetPage()) {
             // Apps on a widgets page show as icons; say how to swap them for their widgets.
             List<String> apps = new ArrayList<>();
@@ -1195,6 +1204,102 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // ---- Contact photos ------------------------------------------------------------------------
+
+    private boolean canReadContacts() {
+        return checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private static boolean hasContactWithoutPhoto(List<Layout.Item> items) {
+        for (Layout.Item item : items) {
+            if (Layout.Item.CONTACT.equals(item.type) && item.icon == null) return true;
+            if (hasContactWithoutPhoto(item.items)) return true;
+        }
+        return false;
+    }
+
+    private void askContactPhotos() {
+        if (canReadContacts()) fillContactPhotos(true);
+        else requestPermissions(new String[] {Manifest.permission.READ_CONTACTS}, CONTACTS_PERMISSION);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != CONTACTS_PERMISSION) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            fillContactPhotos(true);
+        } else if (!shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)) {
+            // Android won't ask again; Contacts has to be turned on in the app's settings.
+            toast("Turn on Contacts for Edge Panel to see photos");
+            tryStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    /** Numbers already looked up this time, so contacts without photos aren't looked up on every visit. */
+    private final Set<String> photoLookups = new HashSet<>();
+
+    /**
+     * Finds photos for contacts on the panel that don't have one yet, by their phone numbers, and
+     * keeps them with the layout so the panel can show them without reading contacts itself.
+     */
+    private void fillContactPhotos(boolean announce) {
+        if (!canReadContacts()) return;
+        List<Layout.Item> waiting = new ArrayList<>();
+        for (Layout.Page page : layout.pages) collectContacts(page.items, waiting, announce);
+        if (waiting.isEmpty()) {
+            if (announce) toast("Contact photos are on");
+            return;
+        }
+        List<String> numbers = new ArrayList<>();
+        for (Layout.Item item : waiting) { numbers.add(item.number); photoLookups.add(item.number); }
+        fileWork.execute(() -> {
+            Map<String, String> photos = new HashMap<>();
+            for (String number : numbers) {
+                if (photos.containsKey(number)) continue;
+                photos.put(number, photoFor(number));
+            }
+            fileResult(() -> {
+                int found = 0;
+                for (Layout.Item item : waiting) {
+                    String photo = photos.get(item.number);
+                    if (photo != null && item.icon == null) { item.icon = photo; found++; }
+                }
+                if (found > 0) save();
+                if (announce) toast(found == 0 ? "None of these contacts has a photo" : "Added " + found + (found == 1 ? " photo" : " photos"));
+            });
+        });
+    }
+
+    private void collectContacts(List<Layout.Item> items, List<Layout.Item> into, boolean again) {
+        for (Layout.Item item : items) {
+            if (Layout.Item.CONTACT.equals(item.type) && item.icon == null && (again || !photoLookups.contains(item.number))) into.add(item);
+            collectContacts(item.items, into, again);
+        }
+    }
+
+    /** A contact's photo by phone number, as Base64 JPEG, or null. */
+    private String photoFor(String number) {
+        Uri lookup = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number));
+        String[] columns = {ContactsContract.PhoneLookup.PHOTO_URI, ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI};
+        try (Cursor cursor = getContentResolver().query(lookup, columns, null, null, null)) {
+            if (cursor == null || !cursor.moveToFirst()) return null;
+            for (int column = 0; column < columns.length; column++) {
+                String uri = cursor.getString(column);
+                if (uri == null) continue;
+                try (InputStream in = getContentResolver().openInputStream(Uri.parse(uri))) {
+                    android.graphics.Bitmap photo = in == null ? null : BitmapFactory.decodeStream(in);
+                    String encoded = Icons.encodePhoto(photo);
+                    if (encoded != null) return encoded;
+                } catch (IOException | RuntimeException ignored) {
+                    // Try the smaller one.
+                }
+            }
+        } catch (RuntimeException error) {
+            return null;
+        }
+        return null;
+    }
+
     private void contactSheet(Layout.Item contact, boolean isNew) {
         LinearLayout content = sheetContent("When you tap " + contact.label);
         Dialog[] sheet = new Dialog[1];
@@ -1211,6 +1316,7 @@ public final class MainActivity extends Activity {
                     items.add(contact);
                 }
                 save();
+                if (isNew) fillContactPhotos(false);
                 if (Layout.Item.CALL.equals(contact.action)
                         && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(new String[] {Manifest.permission.CALL_PHONE}, CALL_PERMISSION);
@@ -1556,6 +1662,15 @@ public final class MainActivity extends Activity {
         Layout.Item sam = new Layout.Item(Layout.Item.CONTACT);
         sam.label = "Sam";
         sam.number = "555 0100";
+        // A made-up photo, to check that contact photos show in the panel.
+        android.graphics.Bitmap face = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas paint = new android.graphics.Canvas(face);
+        paint.drawColor(0xff2f6f4f);
+        android.graphics.Paint brush = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        brush.setColor(0xfff4c7a1);
+        paint.drawCircle(100, 82, 42, brush);
+        paint.drawCircle(100, 210, 80, brush);
+        sam.icon = Icons.encodePhoto(face);
         demo.pages.get(2).items.add(sam);
         for (int i = 0; i < Math.min(8, entries.size()); i++) apps.items.add(Layout.Item.app(entries.get(i).component));
         if (entries.size() > 10) {

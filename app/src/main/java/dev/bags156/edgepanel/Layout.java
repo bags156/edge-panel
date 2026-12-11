@@ -149,7 +149,7 @@ final class Layout {
         String action = DIAL; // contact
         String url;         // web
         String intent;      // shortcut, as an intent: URI
-        String icon;        // shortcut, Base64 PNG
+        String icon;        // shortcut, Base64 PNG; contact, its photo as Base64 JPEG
         String tool;        // tool
         int widgetId = -1;  // widget
         String provider;    // widget
@@ -179,7 +179,10 @@ final class Layout {
                     if (popup) json.put("popup", true);
                     break;
                 case PAIR: json.put("component", component).put("second", second); break;
-                case CONTACT: json.put("label", label).put("number", number).put("action", action); break;
+                case CONTACT:
+                    json.put("label", label).put("number", number).put("action", action);
+                    if (icon != null) json.put("icon", icon);
+                    break;
                 case WEB: json.put("label", label).put("url", url); break;
                 case SHORTCUT:
                     json.put("label", label).put("intent", intent);
@@ -223,6 +226,7 @@ final class Layout {
                     if (!DIAL.equals(item.action) && !CALL.equals(item.action) && !MESSAGE.equals(item.action)) {
                         throw invalid("contact action");
                     }
+                    item.icon = picture(json, "contact photo");
                     break;
                 case WEB:
                     item.label = text(json, "label", 100);
@@ -232,11 +236,7 @@ final class Layout {
                 case SHORTCUT:
                     item.label = text(json, "label", 100);
                     item.intent = text(json, "intent", 4096);
-                    if (json.has("icon")) {
-                        item.icon = text(json, "icon", 65536);
-                        try { Base64.getDecoder().decode(item.icon); }
-                        catch (IllegalArgumentException error) { throw invalid("shortcut icon"); }
-                    }
+                    item.icon = picture(json, "shortcut icon");
                     break;
                 case TOOL:
                     item.tool = text(json, "tool", 40);
@@ -265,6 +265,15 @@ final class Layout {
             }
             return item;
         }
+    }
+
+    /** An optional picture stored as Base64, or null. */
+    private static String picture(JSONObject json, String what) throws JSONException {
+        if (!json.has("icon")) return null;
+        String value = text(json, "icon", 65536);
+        try { Base64.getDecoder().decode(value); }
+        catch (IllegalArgumentException error) { throw invalid(what); }
+        return value;
     }
 
     static boolean isWebAddress(String url) {

@@ -142,3 +142,14 @@ Not yet checked on the OnePlus 15: the bubbles with ColorOS's Back gesture, and 
     Android once, added it, and the panel opened through the menu's Up shows the live widget on a wider card.
 
 Not yet checked on the OnePlus 15: the notch with ColorOS's Back gesture, and swapping an app for its widget.
+
+## Curved band and contact photos — version 0.6.2
+
+- `SwipeMathTest` covers the band: thirds along its length, picking by position along it, empty slots giving their
+  third to a neighbour, bowing toward the finger only, and the ends coming back to the edge.
+- Layout tests still pass; contact items may now carry a photo (optional Base64, validated like shortcut icons).
+- `:app:testDebugUnitTest`, `:app:assembleDebug` and `:app:lintDebug` passed in CI.
+- Emulator (API 34): the band mid-swipe with Up and with Down lit; letting go opens Widgets and Contacts; the demo
+  contact's photo shows cropped to a circle in the panel.
+
+Not yet checked on the OnePlus 15: looking up real contact photos after allowing Contacts.

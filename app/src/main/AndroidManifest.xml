@@ -12,6 +12,8 @@
         tools:ignore="ProtectedPermissions" />
     <!-- Optional: contacts set to "call right away". Asked for only when someone picks that. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Only to show the photos of contacts you add to the panel. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <queries>
         <intent>
