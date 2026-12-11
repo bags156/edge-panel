@@ -3,7 +3,6 @@ package dev.bags156.edgepanel;
 import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
 import android.annotation.SuppressLint;
-import android.annotation.TargetApi;
 import android.app.ActivityOptions;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -720,7 +719,6 @@ public final class OverlayService extends Service {
             int widthDp = Math.round(width / getResources().getDisplayMetrics().density);
             if (Build.VERSION.SDK_INT >= 31) {
                 view.updateAppWidgetSize(new Bundle(), Collections.singletonList(new SizeF(widthDp, item.height)));
-                routeWidgetClicks(view);
             } else {
                 view.updateAppWidgetSize(null, widthDp, item.height, widthDp, item.height);
             }
@@ -729,26 +727,6 @@ public final class OverlayService extends Service {
             Log.w(TAG, "Widget failed", error);
             return null;
         }
-    }
-
-    /** Opens what a widget's buttons point to, and closes the panel when that's another screen. */
-    @TargetApi(31)
-    @SuppressWarnings("deprecation")
-    private void routeWidgetClicks(AppWidgetHostView view) {
-        view.setInteractionHandler((clicked, pending, response) -> {
-            android.util.Pair<Intent, ActivityOptions> launch = response.getLaunchOptions(clicked);
-            ActivityOptions options = launch.second != null ? launch.second : ActivityOptions.makeBasic();
-            if (Build.VERSION.SDK_INT >= 34) {
-                options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
-            }
-            try {
-                pending.send(this, 0, launch.first, null, null, null, options.toBundle());
-            } catch (PendingIntent.CanceledException error) {
-                return false;
-            }
-            if (pending.isActivity()) closePanel(false);
-            return true;
-        });
     }
 
     // ---- Opening things -----------------------------------------------------------------------
