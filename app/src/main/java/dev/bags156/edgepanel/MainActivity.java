@@ -97,6 +97,8 @@ public final class MainActivity extends Activity {
     private int screen = HOME, pageIndex, folderIndex = -1, importPage;
     private String pendingExport;
     private int pendingWidget = -1;
+    /** Where on the page the new widget goes in place of its app, or -1 to add it at the end. */
+    private int pendingReplace = -1;
     private boolean restartRequested, showRequested, testImport;
     private String openPageId;
     private BackCallbacks back;
@@ -111,6 +113,7 @@ public final class MainActivity extends Activity {
         if (state != null) {
             pendingExport = state.getString("pending_export");
             pendingWidget = state.getInt("pending_widget", -1);
+            pendingReplace = state.getInt("pending_replace", -1);
             screen = state.getInt("screen", HOME);
             pageIndex = state.getInt("page", 0);
             folderIndex = state.getInt("folder", -1);
@@ -137,7 +140,7 @@ public final class MainActivity extends Activity {
         // Debug builds: open straight to a screen, for emulator screenshots.
         String open = debug && intent != null ? intent.getStringExtra("screen") : null;
         if ("look".equals(open)) screen = LOOK;
-        if ("page".equals(open)) { screen = PAGE; pageIndex = 0; }
+        if ("page".equals(open)) { screen = PAGE; pageIndex = intent.getIntExtra("page", 0); }
     }
 
     @Override public void onResume() {
@@ -333,6 +336,18 @@ public final class MainActivity extends Activity {
         body.addView(previewStage(pageIndex, 280), stageParams());
         LinearLayout items = group("On this page · tap one to change it");
         itemRows(items, page.items, false);
+        if (isWidgetPage()) {
+            // Apps on a widgets page show as icons; say how to swap them for their widgets.
+            List<String> apps = new ArrayList<>();
+            for (Layout.Item item : page.items) {
+                if (Layout.Item.APP.equals(item.type) && !widgetsOf(item.packageName()).isEmpty()) apps.add(describe(item));
+            }
+            if (!apps.isEmpty()) {
+                String names = apps.size() == 1 ? apps.get(0) : String.join(", ", apps.subList(0, apps.size() - 1)) + " and " + apps.get(apps.size() - 1);
+                note(items, names + (apps.size() == 1 ? " is an app" : " are apps") + " here, so " + (apps.size() == 1 ? "it shows" : "they show")
+                        + " as an icon. Tap one and choose Use its widget instead.");
+            }
+        }
         LinearLayout add = group("Add");
         addRows(add, page.items, false);
         LinearLayout manage = group("Page");
@@ -658,6 +673,10 @@ public final class MainActivity extends Activity {
         }
         if (index > 0) sheetRow(content, R.drawable.ic_up, Style.GRAY, "Move up", false, sheet, () -> moveItem(items, index, -1));
         if (index < items.size() - 1) sheetRow(content, R.drawable.ic_down, Style.GRAY, "Move down", false, sheet, () -> moveItem(items, index, 1));
+        if (Layout.Item.APP.equals(item.type) && !inFolder && !widgetsOf(item.packageName()).isEmpty()) {
+            sheetRow(content, R.drawable.ic_widget, Style.TEAL, "Use its widget instead", false, sheet,
+                    () -> widgetPicker(item.packageName(), index));
+        }
         if (Layout.Item.APP.equals(item.type)) {
             sheetRow(content, R.drawable.ic_window, Style.PURPLE, item.popup ? "Open full screen" : "Open in a pop-up window (experimental)",
                     false, sheet, () -> { item.popup = !item.popup; save(); });
@@ -731,7 +750,15 @@ public final class MainActivity extends Activity {
         return false;
     }
 
+    private boolean isWidgetPage() {
+        return screen == PAGE && layout.pages.get(pageIndex).name.toLowerCase(Locale.ROOT).contains("widget");
+    }
+
     private void addRows(LinearLayout group, List<Layout.Item> items, boolean inFolder) {
+        boolean widgetsFirst = !inFolder && isWidgetPage();
+        if (widgetsFirst) {
+            row(group, R.drawable.ic_widget, Style.TEAL, "Widget", "Every app's widgets, with previews.", null, () -> widgetPicker(null, -1));
+        }
         row(group, R.drawable.ic_apps, Style.BLUE, "Apps", "Choose from everything installed.", null, () -> chooseApps(items));
         if (!inFolder) {
             row(group, R.drawable.ic_image, Style.TEAL, "Apps from a screenshot", "Edge Panel finds the apps in a picture.", null,
@@ -758,7 +785,9 @@ public final class MainActivity extends Activity {
         });
         row(group, R.drawable.ic_link, Style.PURPLE, "Website or link", "Including app links like wa.me/…", null, () -> addWebsite(items));
         row(group, R.drawable.ic_bolt, Style.PINK, "App shortcut", "From apps that offer shortcuts.", null, this::pickShortcut);
-        if (!inFolder) row(group, R.drawable.ic_widget, Style.TEAL, "Widget", null, null, this::pickWidget);
+        if (!inFolder && !widgetsFirst) {
+            row(group, R.drawable.ic_widget, Style.TEAL, "Widget", "Every app's widgets, with previews.", null, () -> widgetPicker(null, -1));
+        }
         row(group, R.drawable.ic_pair, Style.GRAY, "App pair", "Two apps side by side. Experimental.", null, () -> pickPair(items));
     }
 
@@ -1256,37 +1285,9 @@ public final class MainActivity extends Activity {
         save();
     }
 
-    private void pickWidget() {
-        if (!canAdd(layout.pages.get(pageIndex).items, 1, false)) return;
-        AppWidgetManager manager = AppWidgetManager.getInstance(this);
-        PackageManager packages = getPackageManager();
-        List<AppWidgetProviderInfo> providers = new ArrayList<>();
-        for (AppWidgetProviderInfo info : manager.getInstalledProvidersForProfile(android.os.Process.myUserHandle())) {
-            if ((info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0) providers.add(info);
-        }
-        if (providers.isEmpty()) {
-            toast("No widgets are available");
-            return;
-        }
-        Collator collator = Collator.getInstance();
-        providers.sort((a, b) -> collator.compare(widgetLabel(packages, a), widgetLabel(packages, b)));
-        List<String> labels = new ArrayList<>();
-        for (AppWidgetProviderInfo info : providers) labels.add(widgetLabel(packages, info));
-        pickOne("Add a widget", labels, picked -> bindWidget(providers.get(picked)));
-    }
-
-    private String widgetLabel(PackageManager packages, AppWidgetProviderInfo info) {
-        String widget = info.loadLabel(packages);
-        try {
-            String app = packages.getApplicationLabel(packages.getApplicationInfo(info.provider.getPackageName(), 0)).toString();
-            return widget.equals(app) ? widget : widget + " (" + app + ")";
-        } catch (PackageManager.NameNotFoundException error) {
-            return widget;
-        }
-    }
-
-    private void bindWidget(AppWidgetProviderInfo info) {
+    private void bindWidget(AppWidgetProviderInfo info, int replaceIndex) {
         releasePendingWidget();
+        pendingReplace = replaceIndex;
         int id = new AppWidgetHost(getApplicationContext(), PanelPreferences.WIDGET_HOST).allocateAppWidgetId();
         pendingWidget = id;
         if (AppWidgetManager.getInstance(this).bindAppWidgetIdIfAllowed(id, info.provider)) {
@@ -1337,13 +1338,159 @@ public final class MainActivity extends Activity {
         int minimum = Math.round(info.minHeight / getResources().getDisplayMetrics().density);
         widget.height = Math.max(60, Math.min(400, minimum + 24));
         pendingWidget = -1;
-        layout.pages.get(pageIndex).items.add(widget);
+        List<Layout.Item> items = layout.pages.get(pageIndex).items;
+        if (pendingReplace >= 0 && pendingReplace < items.size() && Layout.Item.APP.equals(items.get(pendingReplace).type)) {
+            items.set(pendingReplace, widget);
+        } else {
+            items.add(widget);
+        }
+        pendingReplace = -1;
         save();
+        toast(widget.label + " widget added");
     }
 
     private void releasePendingWidget() {
         if (pendingWidget >= 0) PanelPreferences.releaseWidget(this, pendingWidget);
         pendingWidget = -1;
+        pendingReplace = -1;
+    }
+
+    /** The home screen widgets an app offers, or every app's with null. */
+    private List<AppWidgetProviderInfo> widgetsOf(String packageName) {
+        List<AppWidgetProviderInfo> result = new ArrayList<>();
+        for (AppWidgetProviderInfo info : AppWidgetManager.getInstance(this).getInstalledProvidersForProfile(android.os.Process.myUserHandle())) {
+            if ((info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) == 0) continue;
+            if (packageName == null || packageName.equals(info.provider.getPackageName())) result.add(info);
+        }
+        return result;
+    }
+
+    /**
+     * Widgets grouped by app, each with its preview and size. Tapping one adds it, or with
+     * {@code replaceIndex} swaps the app at that spot on the page for it.
+     */
+    private void widgetPicker(String onlyPackage, int replaceIndex) {
+        if (!canAdd(layout.pages.get(pageIndex).items, replaceIndex >= 0 ? 0 : 1, false)) return;
+        PackageManager packages = getPackageManager();
+        List<AppWidgetProviderInfo> providers = widgetsOf(onlyPackage);
+        if (providers.isEmpty()) {
+            toast("No widgets are available");
+            return;
+        }
+        Map<String, String> appNames = new HashMap<>();
+        for (AppWidgetProviderInfo info : providers) {
+            String pkg = info.provider.getPackageName();
+            if (appNames.containsKey(pkg)) continue;
+            try { appNames.put(pkg, packages.getApplicationLabel(packages.getApplicationInfo(pkg, 0)).toString()); }
+            catch (PackageManager.NameNotFoundException error) { appNames.put(pkg, pkg); }
+        }
+        java.text.Collator collator = java.text.Collator.getInstance();
+        providers.sort((a, b) -> {
+            int byApp = collator.compare(appNames.get(a.provider.getPackageName()), appNames.get(b.provider.getPackageName()));
+            return byApp != 0 ? byApp : collator.compare(a.loadLabel(packages), b.loadLabel(packages));
+        });
+
+        String title = onlyPackage == null ? "Add a widget" : appNames.get(onlyPackage) + " widgets";
+        LinearLayout content = sheetContent(title);
+        EditText search = onlyPackage == null ? field("Search apps and widgets") : null;
+        if (search != null) content.addView(search);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(list);
+        LinearLayout.LayoutParams scrollAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        scrollAt.topMargin = dp(8);
+        content.addView(scroll, scrollAt);
+        Dialog[] sheet = new Dialog[1];
+        int density = getResources().getDisplayMetrics().densityDpi;
+        Runnable fill = () -> {
+            list.removeAllViews();
+            String query = search == null ? "" : search.getText().toString().trim().toLowerCase(Locale.getDefault());
+            String lastApp = null;
+            for (AppWidgetProviderInfo info : providers) {
+                String pkg = info.provider.getPackageName();
+                String app = appNames.get(pkg), name = info.loadLabel(packages);
+                if (!query.isEmpty() && !(app + " " + name).toLowerCase(Locale.getDefault()).contains(query)) continue;
+                if (!pkg.equals(lastApp)) {
+                    lastApp = pkg;
+                    LinearLayout header = new LinearLayout(this);
+                    header.setGravity(Gravity.CENTER_VERTICAL);
+                    header.setPadding(dp(4), dp(14), dp(4), dp(6));
+                    ImageView appIcon = new ImageView(this);
+                    try { appIcon.setImageDrawable(packages.getApplicationIcon(pkg)); } catch (PackageManager.NameNotFoundException ignored) { }
+                    header.addView(appIcon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+                    TextView appName = Style.text(this, app, 14, Style.MUTED, true);
+                    appName.setPadding(dp(10), 0, 0, 0);
+                    header.addView(appName);
+                    list.addView(header);
+                }
+                LinearLayout card = new LinearLayout(this);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setPadding(dp(10), dp(10), dp(10), dp(10));
+                card.setBackground(Style.pressable(0xff26262a, dp(16)));
+                ImageView preview = new ImageView(this);
+                preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                preview.setBackground(Style.shape(0xff121214, dp(12)));
+                preview.setPadding(dp(6), dp(6), dp(6), dp(6));
+                card.addView(preview, new LinearLayout.LayoutParams(dp(112), dp(80)));
+                iconWork.execute(() -> {
+                    Drawable picture = null;
+                    try { picture = info.loadPreviewImage(this, density); } catch (RuntimeException ignored) { }
+                    if (picture == null) {
+                        try { picture = info.loadIcon(this, density); } catch (RuntimeException ignored) { }
+                    }
+                    Drawable shown = picture;
+                    if (shown != null) runOnUiThread(() -> preview.setImageDrawable(shown));
+                });
+                LinearLayout texts = new LinearLayout(this);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                texts.setPadding(dp(14), 0, dp(4), 0);
+                texts.addView(Style.text(this, name, 16, Style.INK, false));
+                String detail = cells(info);
+                if (Build.VERSION.SDK_INT >= 31) {
+                    CharSequence description = info.loadDescription(this);
+                    if (description != null && description.length() > 0) detail += " · " + description;
+                }
+                TextView sub = Style.text(this, detail, 13, Style.MUTED, false);
+                sub.setMaxLines(2);
+                sub.setEllipsize(TextUtils.TruncateAt.END);
+                texts.addView(sub);
+                card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                card.setContentDescription(app + ", " + name + ", " + cells(info));
+                card.setOnClickListener(v -> {
+                    sheet[0].dismiss();
+                    bindWidget(info, replaceIndex);
+                });
+                LinearLayout.LayoutParams cardAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                cardAt.bottomMargin = dp(8);
+                list.addView(card, cardAt);
+            }
+            if (list.getChildCount() == 0) {
+                TextView none = Style.text(this, "No widgets match", 15, Style.MUTED, false);
+                none.setPadding(dp(4), dp(16), 0, dp(16));
+                list.addView(none);
+            }
+        };
+        if (search != null) {
+            search.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable text) { fill.run(); }
+            });
+        }
+        fill.run();
+        sheet[0] = sheet(content, true);
+    }
+
+    /** A widget's size in home screen cells, such as "4 × 2". */
+    private String cells(AppWidgetProviderInfo info) {
+        int across = 0, down = 0;
+        if (Build.VERSION.SDK_INT >= 31) { across = info.targetCellWidth; down = info.targetCellHeight; }
+        float density = getResources().getDisplayMetrics().density;
+        if (across <= 0) across = Math.max(1, Math.round((info.minWidth / density + 30) / 70f));
+        if (down <= 0) down = Math.max(1, Math.round((info.minHeight / density + 30) / 70f));
+        return across + " × " + down;
     }
 
     private void widgetHeightSheet(Layout.Item widget) {
@@ -1506,6 +1653,7 @@ public final class MainActivity extends Activity {
         state.putString("pending_export", pendingExport);
         state.putInt("pending_widget", pendingWidget);
         state.putInt("screen", screen);
+        state.putInt("pending_replace", pendingReplace);
         state.putInt("page", pageIndex);
         state.putInt("folder", folderIndex);
         state.putInt("import_page", importPage);

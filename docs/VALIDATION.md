@@ -129,3 +129,16 @@ Not yet checked on the OnePlus 15: all of the above on ColorOS, and edge swipes 
   - tapping the handle, slow and quick plain swipes, tapping an app and tapping beside the panel still work.
 
 Not yet checked on the OnePlus 15: the bubbles with ColorOS's Back gesture, and haptic ticks.
+
+## Notch menu and widget picker — version 0.6.1
+
+- `SwipeMathTest` adds the menu's sections (covering the half circle, split where picking switches, empty slots
+  merged into their neighbours) and the outline stretching toward the finger only.
+- `:app:testDebugUnitTest`, `:app:assembleDebug` and `:app:lintDebug` passed in CI.
+- Emulator (API 34):
+  - mid-swipe, the notch shows as one shape in three sections, stretched toward the finger, with the section under
+    it lit (up and down both checked), and letting go opens that page;
+  - Add → Widget on the Widgets page lists widgets by app with previews and sizes; choosing Calendar schedule asked
+    Android once, added it, and the panel opened through the menu's Up shows the live widget on a wider card.
+
+Not yet checked on the OnePlus 15: the notch with ColorOS's Back gesture, and swapping an app for its widget.
