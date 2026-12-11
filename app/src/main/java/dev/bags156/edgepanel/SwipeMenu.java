@@ -9,9 +9,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
@@ -28,7 +25,7 @@ import java.util.Map;
 /**
  * The swipe menu: the handle's notch bows out of the edge as one piece, split into up to three
  * sections, and stretches toward the finger as it moves. The section the finger is in lights up.
- * The handle keeps the touch; this window only draws, so it never takes a tap.
+ * The handle keeps the touch; this window only draws.
  */
 final class SwipeMenu {
     private final Context context;
@@ -45,7 +42,6 @@ final class SwipeMenu {
     private final Notch notch;
     private int slot = SwipeMath.NONE;
     private boolean wentOut, gone;
-    private double fingerAngle, fingerInward;
     private float grow;
 
     /**
@@ -73,13 +69,20 @@ final class SwipeMenu {
         notch = new Notch(context);
     }
 
+    @android.annotation.SuppressLint("RtlHardcoded") // the physical edge, whatever the language
     void show() {
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        // Only as big as the band, and touchable: Android draws other apps' untouchable overlays
+        // at 80% opacity at most, which let the screen behind show through. The finger stays with
+        // the handle, which the swipe started on, so this window never takes it.
+        int width = dp(SwipeMath.RADIUS + SwipeMath.THICKNESS / 2 + 24 - SwipeMath.OFFSET);
+        int height = dp(2 * (SwipeMath.HALF_HEIGHT + SwipeMath.THICKNESS / 2 + 30));
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, height,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
+        params.gravity = Gravity.TOP | (onRight ? Gravity.RIGHT : Gravity.LEFT);
+        params.y = Math.round(originY - height / 2f);
         if (Build.VERSION.SDK_INT >= 28) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
@@ -118,8 +121,6 @@ final class SwipeMenu {
         double inward = (onRight ? screenWidth - rawX : rawX) / density();
         double down = (rawY - originY) / density();
         if (SwipeMath.isOut(inward, down)) wentOut = true;
-        fingerAngle = SwipeMath.angle(inward, down);
-        fingerInward = inward;
         int now = SwipeMath.pick(inward, down, active, wentOut);
         if (now != slot) {
             slot = now;
@@ -131,31 +132,33 @@ final class SwipeMenu {
 
     int slot() { return slot; }
 
-    /** The drawing: a curved band, "(" on the right edge or ")" on the left, cut into sections. */
+    /**
+     * The drawing: a curved band, "(" on the right edge or ")" on the left, in separate solid
+     * sections with small gaps. The section the finger is in pops out toward it and grows a little.
+     */
     private final class Notch extends View {
+        private static final float GAP = 4, LIFT = 8, GROW = 6, ROUND = 7; // dp
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        private final Path band = new Path(), wedge = new Path();
-        private final RectF bounds = new RectF();
+        private final Path piece = new Path();
+        private final float[] lift = new float[Layout.SLOTS];
         private final int[] at = new int[2];
         private float edgeX, oy, across, along;
 
         Notch(Context context) {
             super(context);
-            cut.setStyle(Paint.Style.STROKE);
-            cut.setStrokeWidth(dp(3));
-            cut.setStrokeCap(Paint.Cap.ROUND);
-            cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            android.graphics.CornerPathEffect corners = new android.graphics.CornerPathEffect(dp(ROUND));
+            fill.setPathEffect(corners);
+            rim.setPathEffect(corners);
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(Math.max(1, dp(1)));
-            rim.setColor(0x38ffffff);
+            halo.setPathEffect(corners);
             halo.setStyle(Paint.Style.STROKE);
             halo.setStrokeJoin(Paint.Join.ROUND);
-            halo.setStrokeWidth(dp(16));
-            halo.setColor(0x30000000);
+            halo.setStrokeWidth(dp(12));
+            halo.setColor(0x40000000);
             text.setTextSize(dp(12));
             text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             text.setTextAlign(Paint.Align.CENTER);
@@ -169,91 +172,79 @@ final class SwipeMenu {
             // Growing out of the handle: it starts as a short line on the edge and bows out.
             across = grow;
             along = 0.55f + 0.45f * Math.min(1f, grow);
-            double inward = slot == SwipeMath.CANCEL ? 0 : fingerInward;
-            float half = SwipeMath.THICKNESS / 2;
-            double span = SwipeMath.SPAN;
-
-            // The band: its outer curve, a round end, the inner curve back, and the other round end.
-            band.reset();
-            boolean started = false;
-            for (double a = -span; a <= span + 0.01; a += 1.5) {
-                double r = SwipeMath.outline(a, fingerAngle, inward) + half;
-                if (!started) { move(band, a, r); started = true; } else line(band, a, r);
+            // The chosen section eases out; the others ease back.
+            boolean moving = false;
+            for (int i = 0; i < Layout.SLOTS; i++) {
+                float target = i == slot ? 1f : 0f;
+                lift[i] += (target - lift[i]) * 0.35f;
+                if (Math.abs(target - lift[i]) > 0.01f) moving = true; else lift[i] = target;
             }
-            cap(band, span, inward, half, true);
-            for (double a = span; a >= -span - 0.01; a -= 1.5) line(band, a, SwipeMath.outline(a, fingerAngle, inward) - half);
-            cap(band, -span, inward, half, false);
-            band.close();
-            band.computeBounds(bounds, true);
-            bounds.inset(-dp(16), -dp(16));
-
-            // A soft dark halo, so it reads on any wallpaper.
-            canvas.drawPath(band, halo);
-
-            int layer = canvas.saveLayer(bounds, null);
-            canvas.save();
-            canvas.clipPath(band);
+            double span = SwipeMath.SPAN, gap = Math.toDegrees(GAP / SwipeMath.RADIUS) / 2;
             int accent = Style.accent(layout);
-            double far = SwipeMath.RADIUS * 2;
-            for (int i = 0; i < Layout.SLOTS; i++) {
-                if (sections[i] == null) continue;
-                // A wedge from the ring's center, outside the screen, so the cuts run across the band.
-                wedge.reset();
-                wedge.moveTo(x(-SwipeMath.OFFSET), y(0));
-                for (double a = Math.max(-89, sections[i][0]); a <= Math.min(89, sections[i][1]) + 0.01; a += 1) line(wedge, a, far);
-                wedge.close();
-                fill.setColor(i == slot ? accent : 0xf0141416);
-                canvas.drawPath(wedge, fill);
-            }
-            canvas.restore();
-            canvas.drawPath(band, rim);
-            for (int i = 0; i < Layout.SLOTS; i++) {
-                if (sections[i] == null || sections[i][1] >= 90) continue;
-                double a = sections[i][1], r = SwipeMath.outline(a, fingerAngle, inward);
-                canvas.drawLine(px(a, r - half - 8), py(a, r - half - 8), px(a, r + half + 8), py(a, r + half + 8), cut);
-            }
-            canvas.restoreToCount(layer);
-
-            // Each choice's icon and name, on the band's middle line in its section.
             int alpha = Math.round(255 * Math.min(1f, Math.max(0f, (grow - 0.45f) / 0.55f)));
-            for (int i = 0; i < Layout.SLOTS; i++) {
-                if (sections[i] == null) continue;
-                double middle = Math.max(-span * 0.72, Math.min(span * 0.72, (sections[i][0] + sections[i][1]) / 2));
-                double r = SwipeMath.outline(middle, fingerAngle, inward);
-                float cx = px(middle, r), cy = py(middle, r);
-                boolean on = i == slot;
-                int size = dp(tinted[i] ? 24 : 28);
-                Drawable icon = icons[i];
-                icon.setBounds(Math.round(cx - size / 2f), Math.round(cy - size + dp(3)), Math.round(cx + size / 2f), Math.round(cy + dp(3)));
-                if (tinted[i]) icon.setTint(on ? Style.BLACK : Style.INK);
-                icon.setAlpha(alpha);
-                icon.draw(canvas);
-                text.setColor(on ? Style.BLACK : Style.INK);
-                text.setAlpha(alpha);
-                CharSequence name = TextUtils.ellipsize(labels[i], text, dp(SwipeMath.THICKNESS - 8), TextUtils.TruncateAt.END);
-                canvas.drawText(name, 0, name.length(), cx, cy + dp(18), text);
+            // Draw the chosen section last, so it sits on top as it grows.
+            for (int pass = 0; pass < 2; pass++) {
+                for (int i = 0; i < Layout.SLOTS; i++) {
+                    if (sections[i] == null || (i == slot) != (pass == 1)) continue;
+                    double from = Math.max(-span, sections[i][0] + (sections[i][0] <= -90 ? 0 : gap));
+                    double to = Math.min(span, sections[i][1] - (sections[i][1] >= 90 ? 0 : gap));
+                    double middleLine = SwipeMath.RADIUS + LIFT * lift[i];
+                    double half = SwipeMath.THICKNESS / 2 + GROW / 2 * lift[i];
+                    section(from, to, middleLine, half, from <= -span, to >= span);
+                    canvas.drawPath(piece, halo);
+                    boolean on = lift[i] > 0.5f;
+                    fill.setColor(blend(0xff2a2a2e, accent, lift[i]));
+                    canvas.drawPath(piece, fill);
+                    rim.setColor(on ? Style.mix(accent, 0xffffffff, 0.45f, 0xff) : 0x66ffffff);
+                    canvas.drawPath(piece, rim);
+
+                    // The icon and name, in the middle of the section.
+                    double middle = Math.max(-span * 0.72, Math.min(span * 0.72, (sections[i][0] + sections[i][1]) / 2));
+                    float cx = px(middle, middleLine), cy = py(middle, middleLine);
+                    int size = dp(tinted[i] ? 24 : 28);
+                    Drawable icon = icons[i];
+                    icon.setBounds(Math.round(cx - size / 2f), Math.round(cy - size + dp(3)), Math.round(cx + size / 2f), Math.round(cy + dp(3)));
+                    if (tinted[i]) icon.setTint(on ? Style.BLACK : Style.INK);
+                    icon.setAlpha(alpha);
+                    icon.draw(canvas);
+                    text.setColor(on ? Style.BLACK : Style.INK);
+                    text.setAlpha(alpha);
+                    CharSequence name = TextUtils.ellipsize(labels[i], text, dp(SwipeMath.THICKNESS - 8), TextUtils.TruncateAt.END);
+                    canvas.drawText(name, 0, name.length(), cx, cy + dp(18), text);
+                }
             }
+            if (moving) postInvalidateOnAnimation();
         }
 
-        /** A round end of the band, from one curve to the other, around the end of its middle line. */
-        private void cap(Path path, double angle, double inward, float half, boolean bottom) {
-            double r = SwipeMath.outline(angle, fingerAngle, inward);
+        /**
+         * One section of the band between two angles: its outer curve, its far end, the inner curve
+         * back, and its near end. The band's own ends are round; ends between sections are straight.
+         */
+        private void section(double from, double to, double middleLine, double half, boolean roundStart, boolean roundEnd) {
+            piece.reset();
+            double outer = middleLine + half, inner = middleLine - half;
+            piece.moveTo(px(from, outer), py(from, outer));
+            for (double a = from; a < to; a += 1.5) piece.lineTo(px(a, outer), py(a, outer));
+            piece.lineTo(px(to, outer), py(to, outer));
+            if (roundEnd) cap(to, middleLine, half, true); else piece.lineTo(px(to, inner), py(to, inner));
+            for (double a = to; a > from; a -= 1.5) piece.lineTo(px(a, inner), py(a, inner));
+            piece.lineTo(px(from, inner), py(from, inner));
+            if (roundStart) cap(from, middleLine, half, false);
+            piece.close();
+        }
+
+        /** A round end, from one curve to the other around the end of the middle line. */
+        private void cap(double angle, double middleLine, double half, boolean bottom) {
             double radians = Math.toRadians(angle);
-            double cu = r * Math.cos(radians) - SwipeMath.OFFSET, cv = r * Math.sin(radians);
-            double ru = Math.cos(radians), rv = Math.sin(radians);           // outward from the ring's center
-            double tu = -Math.sin(radians), tv = Math.cos(radians);          // along the band, downward
+            double cu = middleLine * Math.cos(radians) - SwipeMath.OFFSET, cv = middleLine * Math.sin(radians);
+            double ru = Math.cos(radians), rv = Math.sin(radians);   // outward from the ring's center
+            double tu = -Math.sin(radians), tv = Math.cos(radians);  // along the band, downward
             if (!bottom) { tu = -tu; tv = -tv; }
             for (int k = 0; k <= 12; k++) {
                 double t = Math.PI * (bottom ? k : 12 - k) / 12;
-                double u = cu + half * (Math.cos(t) * ru + Math.sin(t) * tu);
-                double v = cv + half * (Math.cos(t) * rv + Math.sin(t) * tv);
-                path.lineTo(x(u), y(v));
+                piece.lineTo(x(cu + half * (Math.cos(t) * ru + Math.sin(t) * tu)), y(cv + half * (Math.cos(t) * rv + Math.sin(t) * tv)));
             }
         }
-
-        private void move(Path path, double angle, double r) { path.moveTo(px(angle, r), py(angle, r)); }
-
-        private void line(Path path, double angle, double r) { path.lineTo(px(angle, r), py(angle, r)); }
 
         /** Screen x and y of a point on the ring at an angle and radius (dp). */
         private float px(double angle, double r) { return x(r * Math.cos(Math.toRadians(angle)) - SwipeMath.OFFSET); }
@@ -267,6 +258,14 @@ final class SwipeMenu {
         }
 
         private float y(double down) { return oy + dp((float) down) * along; }
+
+        private int blend(int from, int to, float share) {
+            share = Math.max(0f, Math.min(1f, share));
+            int r = Math.round(((from >> 16) & 0xff) * (1 - share) + ((to >> 16) & 0xff) * share);
+            int g = Math.round(((from >> 8) & 0xff) * (1 - share) + ((to >> 8) & 0xff) * share);
+            int b = Math.round((from & 0xff) * (1 - share) + (to & 0xff) * share);
+            return 0xff000000 | (r << 16) | (g << 8) | b;
+        }
     }
 
     /** What a choice is called on the menu and in settings. */

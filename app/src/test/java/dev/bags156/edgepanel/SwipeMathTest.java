@@ -60,14 +60,6 @@ public class SwipeMathTest {
         assertEquals(90, noDown[Layout.STRAIGHT][1], 0);
     }
 
-    @Test public void theBandBowsTowardTheFingerOnly() {
-        assertEquals(SwipeMath.RADIUS, SwipeMath.outline(0, 0, 40), 0.01); // not past the band's middle yet
-        double toward = SwipeMath.outline(-10, -10, 200), away = SwipeMath.outline(20, -10, 200);
-        assertTrue(toward > SwipeMath.RADIUS + 25);
-        assertEquals(SwipeMath.RADIUS, away, 0.01);
-        assertTrue(SwipeMath.bulge(2000) <= 34);
-    }
-
     @Test public void theBandsEndsComeBackToTheEdge() {
         double radians = Math.toRadians(SwipeMath.SPAN);
         double endInward = SwipeMath.RADIUS * Math.cos(radians) - SwipeMath.OFFSET;
