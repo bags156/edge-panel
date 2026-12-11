@@ -1,80 +1,76 @@
 package dev.bags156.edgepanel;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
-import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.view.animation.OvershootInterpolator;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * The swipe menu: up to three bubbles that fan out from the edge while a finger swipes in from the
- * handle. The handle keeps the touch; this window only draws, so it never takes a tap.
+ * The swipe menu: the handle's notch bows out of the edge as one piece, split into up to three
+ * sections, and stretches toward the finger as it moves. The section the finger is in lights up.
+ * The handle keeps the touch; this window only draws, so it never takes a tap.
  */
 final class SwipeMenu {
-    private static final int BUBBLE = 58, BOX = 104; // dp: the circle, and the space for it and its name
-    private static final int GLOW = 420; // dp: the soft shade behind the bubbles, so they read over any wallpaper
-
     private final Context context;
     private final WindowManager windows;
     private final Layout layout;
     private final boolean onRight;
-    private final float originY;
     private final int screenWidth;
+    private final float originY;
     private final boolean[] active = new boolean[Layout.SLOTS];
-    private final View[] bubbles = new View[Layout.SLOTS];
-    private final FrameLayout[] circles = new FrameLayout[Layout.SLOTS];
-    private final ImageView[] icons = new ImageView[Layout.SLOTS];
+    private final double[][] sections;
+    private final String[] labels = new String[Layout.SLOTS];
+    private final Drawable[] icons = new Drawable[Layout.SLOTS];
     private final boolean[] tinted = new boolean[Layout.SLOTS];
-    private final FrameLayout root;
-    private final View glow;
+    private final Notch notch;
     private int slot = SwipeMath.NONE;
-    private boolean wentOut;
+    private boolean wentOut, gone;
+    private double fingerAngle, fingerDistance;
+    private float grow;
 
     /**
-     * @param originY where the swipe began, in screen pixels; moved so all the bubbles fit on screen
+     * @param originY where the swipe began, in screen pixels; moved so the whole menu fits on screen
      */
     SwipeMenu(Context context, WindowManager windows, Layout layout, boolean onRight, float originY, int screenWidth,
               int screenHeight, int safeTop, int safeBottom, Map<String, Drawable> iconCache) {
         this.context = context;
-        this.screenWidth = screenWidth;
         this.windows = windows;
         this.layout = layout;
         this.onRight = onRight;
-        float reach = dp(SwipeMath.center(Layout.DOWN)[1] + BUBBLE / 2f + 30);
+        this.screenWidth = screenWidth;
+        float reach = dp(SwipeMath.RADIUS + 40);
         this.originY = Math.max(safeTop + reach, Math.min(originY, screenHeight - safeBottom - reach));
-        root = new FrameLayout(context) {
-            @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-                super.onLayout(changed, left, top, right, bottom);
-                place();
-            }
-        };
-        root.setClipChildren(false);
-        glow = new View(context);
-        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xa6000000, 0x59000000, 0x00000000});
-        shade.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        shade.setGradientRadius(dp(GLOW) / 2f);
-        glow.setBackground(shade);
-        root.addView(glow, new FrameLayout.LayoutParams(dp(GLOW), dp(GLOW)));
         for (int i = 0; i < Layout.SLOTS; i++) {
             Layout.Choice choice = layout.choices[i];
             active[i] = !choice.isNone();
             if (!active[i]) continue;
-            bubbles[i] = bubble(i, choice, iconCache);
-            root.addView(bubbles[i], new FrameLayout.LayoutParams(dp(BOX), ViewGroup.LayoutParams.WRAP_CONTENT));
+            labels[i] = label(context, layout, choice);
+            icons[i] = picture(choice, iconCache);
+            tinted[i] = icons[i] == null;
+            if (tinted[i]) icons[i] = context.getDrawable(symbol(layout, choice)).mutate();
         }
+        sections = SwipeMath.sections(active);
+        notch = new Notch(context);
     }
 
     void show() {
@@ -88,104 +84,180 @@ final class SwipeMenu {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         params.setTitle("Edge Panel swipe menu");
-        windows.addView(root, params);
-        glow.setAlpha(0f);
-        glow.animate().alpha(1f).setDuration(160).start();
-        int order = 0;
-        for (View bubble : bubbles) {
-            if (bubble == null) continue;
-            bubble.setAlpha(0f);
-            bubble.setScaleX(0.6f);
-            bubble.setScaleY(0.6f);
-            bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(order++ * 25L).setDuration(140).start();
-        }
+        windows.addView(notch, params);
+        ValueAnimator out = ValueAnimator.ofFloat(0f, 1f);
+        out.setDuration(220);
+        out.setInterpolator(new OvershootInterpolator(1.1f));
+        out.addUpdateListener(animation -> {
+            if (gone) return;
+            grow = (float) animation.getAnimatedValue();
+            notch.invalidate();
+        });
+        out.start();
     }
 
+    /** Draws back into the edge, then goes. */
     void dismiss() {
-        try { windows.removeView(root); } catch (RuntimeException ignored) { }
+        gone = true;
+        ValueAnimator in = ValueAnimator.ofFloat(grow, 0f);
+        in.setDuration(110);
+        in.addUpdateListener(animation -> { grow = (float) animation.getAnimatedValue(); notch.invalidate(); });
+        in.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                try { windows.removeView(notch); } catch (RuntimeException ignored) { }
+            }
+        });
+        in.start();
     }
 
     /**
-     * Follows the finger (in screen pixels) and lights up the bubble it's heading for. Returns the
-     * slot, {@link SwipeMath#NONE} or {@link SwipeMath#CANCEL}.
+     * Follows the finger (in screen pixels), stretches toward it and lights the section it's in.
+     * Returns the slot, {@link SwipeMath#NONE} or {@link SwipeMath#CANCEL}.
      */
     int track(float rawX, float rawY, View haptics) {
         double inward = (onRight ? screenWidth - rawX : rawX) / density();
         double down = (rawY - originY) / density();
         if (SwipeMath.isOut(inward, down)) wentOut = true;
+        fingerAngle = Math.toDegrees(Math.atan2(down, Math.max(inward, 1)));
+        fingerDistance = Math.hypot(inward, down);
         int now = SwipeMath.pick(inward, down, active, wentOut);
         if (now != slot) {
             slot = now;
-            for (int i = 0; i < Layout.SLOTS; i++) if (bubbles[i] != null) light(i, i == slot);
             if (now >= 0 && layout.haptics && haptics != null) haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
+        notch.invalidate();
         return slot;
     }
 
     int slot() { return slot; }
 
-    private void place() {
-        int[] at = new int[2];
-        root.getLocationOnScreen(at);
-        float edge = onRight ? screenWidth - at[0] : -at[0];
-        glow.setX(edge - dp(GLOW) / 2f);
-        glow.setY(originY - at[1] - dp(GLOW) / 2f);
-        for (int i = 0; i < Layout.SLOTS; i++) {
-            if (bubbles[i] == null) continue;
-            float[] center = SwipeMath.center(i);
-            float x = onRight ? edge - dp(center[0]) : edge + dp(center[0]);
-            float y = originY - at[1] + dp(center[1]);
-            bubbles[i].setX(x - dp(BOX) / 2f);
-            bubbles[i].setY(y - dp(BUBBLE) / 2f);
+    /** The drawing: one shape bowed out of the edge, cut into sections. */
+    private final class Notch extends View {
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Path blob = new Path(), wedge = new Path();
+        private final RectF bounds = new RectF();
+        private final int[] at = new int[2];
+
+        Notch(Context context) {
+            super(context);
+            cut.setStyle(Paint.Style.STROKE);
+            cut.setStrokeWidth(dp(3));
+            cut.setStrokeCap(Paint.Cap.ROUND);
+            cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            rim.setStyle(Paint.Style.STROKE);
+            rim.setStrokeWidth(Math.max(1, dp(1)));
+            rim.setColor(0x38ffffff);
+            halo.setStyle(Paint.Style.STROKE);
+            halo.setStrokeJoin(Paint.Join.ROUND);
+            halo.setStrokeWidth(dp(16));
+            halo.setColor(0x30000000);
+            text.setTextSize(dp(12));
+            text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            text.setTextAlign(Paint.Align.CENTER);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (grow <= 0.01f) return;
+            getLocationOnScreen(at);
+            float edgeX = onRight ? screenWidth - at[0] : -at[0];
+            float oy = originY - at[1];
+            float scale = grow;
+            double distance = slot == SwipeMath.CANCEL ? 0 : fingerDistance;
+
+            // The outline: a half circle on the edge, stretched toward the finger, joined to the
+            // edge with soft curves so it looks grown out of the handle rather than stuck on.
+            blob.reset();
+            float fillet = dp(22) * scale;
+            float top = dp((float) SwipeMath.outline(-90, fingerAngle, distance)) * scale;
+            float bottom = dp((float) SwipeMath.outline(90, fingerAngle, distance)) * scale;
+            blob.moveTo(x(edgeX, 0), oy - top - fillet);
+            float[] first = point(-74, distance, scale);
+            blob.quadTo(x(edgeX, 0), oy - top, x(edgeX, first[0]), oy + first[1]);
+            for (int a = -72; a <= 72; a += 3) {
+                float[] p = point(a, distance, scale);
+                blob.lineTo(x(edgeX, p[0]), oy + p[1]);
+            }
+            float[] last = point(74, distance, scale);
+            blob.lineTo(x(edgeX, last[0]), oy + last[1]);
+            blob.quadTo(x(edgeX, 0), oy + bottom, x(edgeX, 0), oy + bottom + fillet);
+            blob.close();
+            blob.computeBounds(bounds, true);
+            bounds.inset(-dp(16), -dp(16));
+
+            // A soft dark halo, so the menu reads on any wallpaper.
+            canvas.drawPath(blob, halo);
+
+            int layer = canvas.saveLayer(bounds, null);
+            canvas.save();
+            canvas.clipPath(blob);
+            int accent = Style.accent(layout);
+            float far = dp(SwipeMath.RADIUS * 3);
+            for (int i = 0; i < Layout.SLOTS; i++) {
+                if (sections[i] == null) continue;
+                wedge.reset();
+                wedge.moveTo(x(edgeX, 0), oy);
+                for (double a = sections[i][0] - 1; a <= sections[i][1] + 1; a += 2) {
+                    double radians = Math.toRadians(a);
+                    wedge.lineTo(x(edgeX, (float) (far * Math.cos(radians))), oy + (float) (far * Math.sin(radians)));
+                }
+                wedge.close();
+                fill.setColor(i == slot ? accent : 0xf0141416);
+                canvas.drawPath(wedge, fill);
+            }
+            canvas.restore();
+            rim.setXfermode(null);
+            canvas.drawPath(blob, rim);
+            // The cuts between sections stop short of the edge, so it stays one piece there.
+            for (int i = 0; i < Layout.SLOTS; i++) {
+                if (sections[i] == null || sections[i][1] >= 90) continue;
+                double radians = Math.toRadians(sections[i][1]);
+                float from = dp(30) * scale;
+                canvas.drawLine(x(edgeX, (float) (from * Math.cos(radians))), oy + (float) (from * Math.sin(radians)),
+                        x(edgeX, (float) (far * Math.cos(radians))), oy + (float) (far * Math.sin(radians)), cut);
+            }
+            canvas.restoreToCount(layer);
+
+            // Each choice's icon and name, in the middle of its section.
+            int alpha = Math.round(255 * Math.min(1f, Math.max(0f, (scale - 0.4f) / 0.6f)));
+            for (int i = 0; i < Layout.SLOTS; i++) {
+                if (sections[i] == null) continue;
+                // Up and down sit a little off the edge, so their names have room.
+                double middle = Math.max(-52, Math.min(52, (sections[i][0] + sections[i][1]) / 2));
+                double reach = (SwipeMath.outline(middle, fingerAngle, distance) * 0.6 + 10) * scale;
+                float cx = x(edgeX, dp((float) (reach * Math.cos(Math.toRadians(middle)))));
+                float cy = oy + dp((float) (reach * Math.sin(Math.toRadians(middle))));
+                boolean on = i == slot;
+                int size = dp(tinted[i] ? 24 : 30);
+                Drawable icon = icons[i];
+                icon.setBounds(Math.round(cx - size / 2f), Math.round(cy - size + dp(2)), Math.round(cx + size / 2f), Math.round(cy + dp(2)));
+                if (tinted[i]) icon.setTint(on ? Style.BLACK : Style.INK);
+                icon.setAlpha(alpha);
+                icon.draw(canvas);
+                text.setColor(on ? Style.BLACK : Style.INK);
+                text.setAlpha(alpha);
+                CharSequence name = TextUtils.ellipsize(labels[i], text, dp(80), TextUtils.TruncateAt.END);
+                canvas.drawText(name, 0, name.length(), cx, cy + dp(17), text);
+            }
+        }
+
+        /** A point on the outline at an angle, in pixels from where the swipe began: {inward, down}. */
+        private float[] point(double angle, double distance, float scale) {
+            double r = SwipeMath.outline(angle, fingerAngle, distance) * scale;
+            double radians = Math.toRadians(angle);
+            return new float[] {dp((float) (r * Math.cos(radians))), dp((float) (r * Math.sin(radians)))};
+        }
+
+        /** From pixels inward to the view's x, on whichever edge the handle is. */
+        private float x(float edgeX, float inward) {
+            return onRight ? edgeX - inward : edgeX + inward;
         }
     }
 
-    private View bubble(int i, Layout.Choice choice, Map<String, Drawable> iconCache) {
-        LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setClipChildren(false);
-        FrameLayout circle = new FrameLayout(context);
-        circles[i] = circle;
-        ImageView icon = new ImageView(context);
-        icons[i] = icon;
-        String name = label(choice);
-        Drawable picture = picture(choice, iconCache);
-        tinted[i] = picture == null;
-        if (picture != null) {
-            icon.setImageDrawable(picture);
-            circle.addView(icon, new FrameLayout.LayoutParams(dp(BUBBLE - 14), dp(BUBBLE - 14), Gravity.CENTER));
-        } else {
-            icon.setImageResource(symbol(choice));
-            circle.addView(icon, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
-        }
-        box.addView(circle, new LinearLayout.LayoutParams(dp(BUBBLE), dp(BUBBLE)));
-        TextView text = Style.text(context, name, 12, Style.INK, true);
-        text.setSingleLine(true);
-        text.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        text.setGravity(Gravity.CENTER);
-        text.setPadding(dp(8), dp(2), dp(8), dp(3));
-        text.setBackground(Style.shape(0xd9000000, dp(10)));
-        text.setShadowLayer(dp(2), 0, 0, Color.BLACK);
-        LinearLayout.LayoutParams textAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        textAt.topMargin = dp(6);
-        box.addView(text, textAt);
-        box.setContentDescription(name);
-        light(i, false);
-        return box;
-    }
-
-    private void light(int i, boolean on) {
-        int accent = Style.accent(layout);
-        GradientDrawable fill = Style.oval(on ? accent : 0xf21c1c1e);
-        fill.setStroke(Math.max(1, dp(1)), on ? Style.mix(accent, Color.WHITE, 0.4f, 0xff) : 0x40ffffff);
-        circles[i].setBackground(fill);
-        if (tinted[i]) icons[i].setColorFilter(on ? Style.BLACK : Style.INK);
-        float scale = on ? 1.18f : 1f;
-        if (bubbles[i] != null) bubbles[i].animate().scaleX(scale).scaleY(scale).setStartDelay(0).setDuration(90).start();
-    }
-
-    /** What a choice is called on its bubble and in settings. */
+    /** What a choice is called on the menu and in settings. */
     static String label(Context context, Layout layout, Layout.Choice choice) {
         switch (choice.type) {
             case Layout.Choice.PAGE: {
@@ -218,26 +290,24 @@ final class SwipeMenu {
             if (Layout.Item.CONTACT.equals(item.type)) contacts++;
         }
         String name = page.name.toLowerCase(Locale.ROOT);
-        if (widgets > page.items.size() / 2 || (page.items.isEmpty() && name.contains("widget"))) return R.drawable.ic_widget;
-        if (contacts > page.items.size() / 2 || (page.items.isEmpty() && (name.contains("contact") || name.contains("people")))) {
-            return R.drawable.ic_person;
-        }
+        if (widgets > page.items.size() / 2 || name.contains("widget")) return R.drawable.ic_widget;
+        if (contacts > page.items.size() / 2 || name.contains("contact") || name.contains("people")) return R.drawable.ic_person;
         return R.drawable.ic_apps;
     }
-
-    private String label(Layout.Choice choice) { return label(context, layout, choice); }
-
-    private int symbol(Layout.Choice choice) { return symbol(layout, choice); }
 
     /** An app's own icon, or a quick tool's; null for the ones drawn as a tinted symbol. */
     private Drawable picture(Layout.Choice choice, Map<String, Drawable> iconCache) {
         if (Layout.Choice.APP.equals(choice.type)) {
             ActivityInfo info = AppCatalog.resolve(context.getPackageManager(), choice.component);
-            return info == null ? null : PanelView.appIcon(context, info, iconCache);
+            Drawable icon = info == null ? null : PanelView.appIcon(context, info, iconCache);
+            if (icon == null) return null;
+            // A copy, so fading it here doesn't fade the same icon in the panel.
+            Drawable.ConstantState state = icon.getConstantState();
+            return state != null ? state.newDrawable().mutate() : icon;
         }
         if (Layout.Choice.TOOL.equals(choice.type)) {
             Tools.Tool tool = Tools.find(choice.tool);
-            return tool == null ? null : Icons.symbol(context, tool.symbol, dp(BUBBLE - 14));
+            return tool == null ? null : Icons.symbol(context, tool.symbol, dp(30));
         }
         return null;
     }

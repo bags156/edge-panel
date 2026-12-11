@@ -157,6 +157,18 @@ shoot 17-menu-cancelled 2
 adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-after-cancel.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
+# The Widgets page: the picker with previews, adding Digital clock, and the panel showing it.
+adb shell am force-stop "$PKG"; launch --es screen page --ei page 1; sleep 4
+shoot 20-widgets-page 0
+tap_text "Widget"
+shoot 21-widget-picker 4
+tap_text "Digital clock"; sleep 3
+tap_text "Create"; sleep 3
+shoot 22-widget-added 1
+launch -a dev.bags156.edgepanel.SHOW_PANEL; sleep 3   # force-stop above stopped the handle; this starts it again
+adb shell input keyevent KEYCODE_HOME; sleep 2
+gesture 23-panel-widgets $((W - $(dp 64))) $((H / 2 - $(dp 92))) no
+
 # Settings: the swipe menu's section and the sheet for choosing what Up opens.
 adb shell am force-stop "$PKG"; launch; sleep 3
 scroll_down; sleep 1; scroll_down; sleep 1

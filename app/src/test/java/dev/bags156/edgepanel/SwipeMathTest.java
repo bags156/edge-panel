@@ -38,4 +38,27 @@ public class SwipeMathTest {
         float[] up = SwipeMath.center(Layout.UP);
         assertEquals(Layout.STRAIGHT, SwipeMath.pick(up[0], up[1], noUp, true));
     }
+
+    @Test public void sectionsCoverTheHalfCircleAndMatchPicking() {
+        double[][] all = SwipeMath.sections(ALL);
+        assertEquals(-90, all[Layout.UP][0], 0);
+        assertEquals(all[Layout.UP][1], all[Layout.STRAIGHT][0], 0);
+        assertEquals(all[Layout.STRAIGHT][1], all[Layout.DOWN][0], 0);
+        assertEquals(90, all[Layout.DOWN][1], 0);
+        // Just either side of a split picks the section it falls in.
+        double split = all[Layout.UP][1];
+        assertEquals(Layout.UP, SwipeMath.pick(100 * Math.cos(Math.toRadians(split - 2)), 100 * Math.sin(Math.toRadians(split - 2)), ALL, true));
+        assertEquals(Layout.STRAIGHT, SwipeMath.pick(100 * Math.cos(Math.toRadians(split + 2)), 100 * Math.sin(Math.toRadians(split + 2)), ALL, true));
+        double[][] noDown = SwipeMath.sections(new boolean[] {true, true, false});
+        assertNull(noDown[Layout.DOWN]);
+        assertEquals(90, noDown[Layout.STRAIGHT][1], 0);
+    }
+
+    @Test public void theOutlineStretchesTowardTheFingerOnly() {
+        assertEquals(SwipeMath.RADIUS, SwipeMath.outline(0, 0, 20), 0.01); // not out yet: no stretch
+        double toward = SwipeMath.outline(-40, -40, 200), away = SwipeMath.outline(50, -40, 200);
+        assertTrue(toward > SwipeMath.RADIUS + 30);
+        assertEquals(SwipeMath.RADIUS, away, 0.01);
+        assertTrue(SwipeMath.bulge(2000) <= 52);
+    }
 }
