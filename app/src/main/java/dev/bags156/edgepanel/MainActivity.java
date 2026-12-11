@@ -944,12 +944,6 @@ public final class MainActivity extends Activity {
                     signatures.add(IconMatcher.sign(iconPixels, 96));
                     if (diagnose) saveForDiagnosis(drawn, entry.label);
                 }
-                if (diagnose) {
-                    double[] closest = IconMatcher.closest(pixels, size[0][0], size[0][1], signatures);
-                    for (int i = 0; i < entries.size(); i++) {
-                        android.util.Log.i("EdgePanel", String.format(Locale.ROOT, "closest %-14s %.1f", entries.get(i).label, closest[i]));
-                    }
-                }
                 long started = System.nanoTime();
                 for (IconMatcher.Match match : IconMatcher.find(pixels, size[0][0], size[0][1], signatures)) {
                     found.add(entries.get(match.app).component);

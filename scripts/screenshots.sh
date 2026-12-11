@@ -143,7 +143,13 @@ adb shell "cat /data/local/tmp/shot.png | run-as $PKG sh -c 'cat > files/shot.pn
 adb shell "run-as $PKG ls -l files" || true
 adb shell am force-stop "$PKG"
 launch -a dev.bags156.edgepanel.TEST_IMPORT
-shoot 13-import-found 12
+# Wait for matching to finish and the list of found apps to open.
+for _ in $(seq 1 30); do
+  sleep 2
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml | grep -q 'text="Save"' && break
+done
+shoot 13-import-found 1
 tap_text "Save"
 shoot 13b-import-saved 2
 saved_layout layout-after-import

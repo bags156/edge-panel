@@ -275,24 +275,6 @@ final class IconMatcher {
         return choose(refined);
     }
 
-    /** For diagnosis: each icon's closest fit anywhere in the picture, with no other checks. */
-    static double[] closest(int[] argb, int width, int height, List<Signature> icons) {
-        double[] best = new double[icons.size()];
-        java.util.Arrays.fill(best, Double.MAX_VALUE);
-        Table table = new Table(argb, width, height);
-        float[] window = new float[GRID * GRID * 4];
-        for (double scale = MIN_SIZE; scale <= MAX_SIZE && scale <= Math.min(width, height); scale *= SCALE_STEP) {
-            int size = (int) Math.round(scale), step = Math.max(1, size / 7);
-            for (int y = 0; y + size <= height; y += step) {
-                for (int x = 0; x + size <= width; x += step) {
-                    describe(table, x, y, size, window);
-                    for (int i = 0; i < icons.size(); i++) best[i] = Math.min(best[i], distance(icons.get(i), window, best[i]));
-                }
-            }
-        }
-        return best;
-    }
-
     /** The index of an earlier spot for the same app that overlaps this one, or -1. */
     private static int overlapping(Match m, List<Match> others) {
         for (int i = 0; i < others.size(); i++) {
