@@ -58,6 +58,7 @@ jobs:
           mkdir -p publish
           cp shots/*.png publish/ 2>/dev/null || true
           cp shots/*.txt publish/ 2>/dev/null || true
+          cp -r shots/icons publish/ 2>/dev/null || true
           echo "Commit ${GITHUB_SHA} on ${GITHUB_REF_NAME}" > publish/README.md
           cd publish
           git init -q -b ci-screenshots

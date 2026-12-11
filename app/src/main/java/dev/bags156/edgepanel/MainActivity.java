@@ -151,6 +151,7 @@ public final class MainActivity extends Activity {
         if (testImport) {
             testImport = false;
             importPage = 0;
+            diagnose = true;
             findAppsIn(Uri.fromFile(new java.io.File(getFilesDir(), "shot.png")));
         }
     }
@@ -888,6 +889,8 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private boolean diagnose;
+
     private void findAppsIn(Uri picture) {
         LinearLayout content = sheetContent("Looking for your apps…");
         ProgressBar spinner = new ProgressBar(this);
@@ -919,6 +922,13 @@ public final class MainActivity extends Activity {
                     }
                     drawn.getPixels(iconPixels, 0, 96, 0, 0, 96, 96);
                     signatures.add(IconMatcher.sign(iconPixels, 96));
+                    if (diagnose) saveForDiagnosis(drawn, entry.label);
+                }
+                if (diagnose) {
+                    double[] closest = IconMatcher.closest(pixels, size[0][0], size[0][1], signatures);
+                    for (int i = 0; i < entries.size(); i++) {
+                        android.util.Log.i("EdgePanel", String.format(Locale.ROOT, "closest %-14s %.1f", entries.get(i).label, closest[i]));
+                    }
                 }
                 long started = System.nanoTime();
                 for (IconMatcher.Match match : IconMatcher.find(pixels, size[0][0], size[0][1], signatures)) {
@@ -962,6 +972,17 @@ public final class MainActivity extends Activity {
                         });
             });
         });
+    }
+
+    /** Debug builds: keeps the icon drawings used for matching, so an emulator run can show them. */
+    private void saveForDiagnosis(Bitmap icon, String label) {
+        java.io.File folder = new java.io.File(getFilesDir(), "icons");
+        if (!folder.isDirectory() && !folder.mkdirs()) return;
+        try (OutputStream out = new java.io.FileOutputStream(new java.io.File(folder, label.replaceAll("[^A-Za-z0-9]", "") + ".png"))) {
+            icon.compress(Bitmap.CompressFormat.PNG, 100, out);
+        } catch (IOException ignored) {
+            // Only for diagnosis.
+        }
     }
 
     /** Reads a picture at about twice the matcher's working width, then averages it down to that width. */

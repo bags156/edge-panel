@@ -91,6 +91,10 @@ adb shell "run-as $PKG ls -l files" || true
 adb shell am force-stop "$PKG"
 launch -a dev.bags156.edgepanel.TEST_IMPORT
 shoot 13-import-found 12
+mkdir -p "$OUT/icons"
+for f in $(adb shell run-as "$PKG" ls files/icons 2>/dev/null | tr -d '\r'); do
+  adb exec-out run-as "$PKG" cat "files/icons/$f" > "$OUT/icons/$f"
+done
 
 adb shell dumpsys activity services "$PKG" | head -40 > "$OUT/service.txt" || true
 adb logcat -d -s EdgePanel AndroidRuntime > "$OUT/logcat.txt" || true
