@@ -53,20 +53,16 @@ shoot 01-settings-top 5
 scroll_down; shoot 02-settings-middle 2
 scroll_down; shoot 03-settings-bottom 2
 
-# Look: the pinned live preview and its controls.
-adb shell am force-stop "$PKG"; launch
-sleep 2
-scroll_down
-tap_text "Handle and panel"
-shoot 04-look 3
+# Look: the pinned live preview and its controls, then a new color.
+adb shell am force-stop "$PKG"; launch --es screen look
+shoot 04-look 4
 tap_text "Lavender"
 shoot 05-look-lavender 3
 scroll_down; shoot 06-look-controls 2
 
 # A page's editor and the app picker.
-adb shell input keyevent KEYCODE_BACK; sleep 2
-tap_text "9 items"
-shoot 07-page 3
+adb shell am force-stop "$PKG"; launch --es screen page
+shoot 07-page 4
 scroll_down; sleep 1
 tap_text "Choose from everything installed."
 shoot 08-app-picker 3
@@ -89,7 +85,9 @@ shoot 12-preview-folder 2
 
 # "Apps from a screenshot", run on the panel screenshot taken above (debug builds read it from files/shot.png).
 adb push "$OUT/09-panel.png" /data/local/tmp/shot.png > /dev/null
+adb shell "run-as $PKG mkdir -p files"
 adb shell "cat /data/local/tmp/shot.png | run-as $PKG sh -c 'cat > files/shot.png'"
+adb shell "run-as $PKG ls -l files" || true
 adb shell am force-stop "$PKG"
 launch -a dev.bags156.edgepanel.TEST_IMPORT
 shoot 13-import-found 12

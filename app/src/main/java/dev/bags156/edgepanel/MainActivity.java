@@ -130,6 +130,10 @@ public final class MainActivity extends Activity {
         boolean debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (DEMO.equals(action) && debug) seedDemo();
         if (TEST_IMPORT.equals(action) && debug) testImport = true;
+        // Debug builds: open straight to a screen, for emulator screenshots.
+        String open = debug && intent != null ? intent.getStringExtra("screen") : null;
+        if ("look".equals(open)) screen = LOOK;
+        if ("page".equals(open)) { screen = PAGE; pageIndex = 0; }
     }
 
     @Override public void onResume() {
@@ -924,6 +928,7 @@ public final class MainActivity extends Activity {
                         + (System.nanoTime() - started) / 1000000 + " ms: " + found);
             } catch (IOException | RuntimeException error) {
                 problem = String.valueOf(error.getMessage());
+                android.util.Log.w("EdgePanel", "Screenshot matching failed", error);
             }
             String failed = problem;
             runOnUiThread(() -> {
