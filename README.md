@@ -34,7 +34,7 @@ Phone behavior still needs device testing; items marked experimental depend on w
 ## Build and try it
 
 For installation and updates through Obtainium, see [Obtainium setup](docs/OBTAINIUM.md).
-The **Obtainium release** workflow publishes one permanent-key-signed APK per version after the one-time signing setup.
+The **Obtainium release** workflow publishes one signed APK each time the version in `app/build.gradle` goes up on `main`.
 
 Requires Android 8.0 or newer (API 26+). This baseline compiles and targets API 36.
 
@@ -90,14 +90,9 @@ file keeps the current layout. Uninstalled apps remain in the restored list so y
 The backup contains your pages, items and look. It doesn't include widgets (their IDs belong to one installation),
 grant permissions, or start the service.
 
-Build updates on the **same computer with the same signing key**, then install with `adb install -r`.
-This preserves local pins. Back up your signing key before relying on the app long term.
-
-GitHub Actions also builds a debug APK for testing. Hosted runners create temporary debug signing keys,
-so APKs from different runs may not update one another or your locally built app.
-Do not uninstall your everyday copy just to test an incompatible APK: uninstalling erases its local pins.
-Obtainium uses the separate permanent-key-signed release workflow described in `docs/OBTAINIUM.md`.
-Its two signing secrets must be configured before the first release. No private key or password is committed here.
+Every build, local, CI or release, is signed with the public key in `signing/`, so any build installs over any
+other with `adb install -r` or Obtainium and keeps your layout. Anyone can sign with that key too, so only install
+APKs from this repository's Releases or builds you made; see `signing/README.md`.
 
 ## Current limits
 
