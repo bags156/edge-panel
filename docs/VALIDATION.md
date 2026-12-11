@@ -52,3 +52,18 @@ implementation, and saved-preference behavior still require the device acceptanc
 
 The permanent signing key and repository signing secrets still need one-time setup before the first real
 Obtainium release can be published. No APK signed with the throwaway test key is a release.
+
+## Panels parity and bug fixes — version 0.4.0
+
+Recorded on December 11, 2026 from GitHub Actions on branch `claude/panels-parity`.
+
+- `:app:testDebugUnitTest` passed all 21 JVM tests: 11 backup tests (including version 1 files restoring in order,
+  version 2 round trips and widgets left out of backups) and 10 layout tests (every setting and item type surviving
+  a save, defaults, migration order, limits, unsafe links, invalid tools/contacts, and folder nesting rules).
+- `:app:assembleDebug` and `:app:lintDebug` passed with no lint errors (13 warnings).
+- Five Python release-check tests passed locally.
+
+No local Android SDK was available for this iteration, so builds ran only in CI. No emulator or phone test has
+been run. The new device checks in `DEVICE_TESTS.md` cover Back on Android 16, outside taps, background restarts,
+auto-start, renamed apps, every item type and each quick tool. Pop-up windows, app pairs, and hiding in full-screen
+apps or with the keyboard depend on what ColorOS allows and are marked experimental in the app.

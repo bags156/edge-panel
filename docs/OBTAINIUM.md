@@ -3,40 +3,18 @@
 Obtainium checks GitHub Releases for APK assets. This repository has a separate **Obtainium release** workflow
 that builds a non-debug APK, checks its signing certificate/version, and publishes one universal `edge-panel.apk`.
 
-The first release is gated on permanent signing setup. A successful debug build does not create a release.
-
-## One-time signing setup for the owner
-
-Use JDK 17 and GitHub CLI authenticated as the repository owner. Keep the private signing backup outside Git.
-
-```sh
-python3 tools/setup_signing.py --backup /your/private/location/EdgePanel-signing-backup.zip --upload
-```
-
-This creates an encrypted PKCS12 key with alias `edge-panel`, a random password, and a private backup containing
-both. It uploads these two repository Actions secrets using GitHub CLI:
-
-| Secret | Contents |
-| --- | --- |
-| `EDGE_PANEL_KEYSTORE_BASE64` | Base64 representation of the permanent encrypted keystore |
-| `EDGE_PANEL_KEYSTORE_PASSWORD` | Keystore/key password |
-
-Only the **public certificate fingerprint** in `signing-certificate.sha256` belongs in Git. Commit that file.
-The `.signing/` directory, private key, password, and backup ZIP must remain private.
-Never regenerate the key for a routine update. Recover it from the backup if necessary.
-
-The setup script can also run without `--upload` when preparing a key before GitHub access is available.
-Re-running it with the existing `.signing/` files reuses and validates that key.
+Every build is signed with the public key in `signing/` (see `signing/README.md`), so no secrets or one-time
+setup are needed, and debug test APKs from Actions install over releases and the other way round.
 
 ## Publish a version
 
 1. Set a higher integer `versionCode` and a matching three-part `versionName` in `app/build.gradle`.
-2. Add release notes at `docs/releases/vVERSION.md`, then commit the changes to `main`.
-3. Open **Actions → Obtainium release → Run workflow**, select `main`, and enter `vVERSION`.
-   Pushing the matching `vVERSION` tag also starts the workflow.
-4. The workflow tests, builds, verifies, and publishes `edge-panel.apk`, its SHA-256 checksum, and `release-info.json`.
+2. Add release notes at `docs/releases/vVERSION.md`.
+3. Merge to `main`. The **Obtainium release** workflow sees the new version, tests, builds, verifies, and publishes
+   `edge-panel.apk`, its SHA-256 checksum, and `release-info.json` as release `vVERSION`.
+   You can also run it from **Actions → Obtainium release → Run workflow** on `main`.
 
-Release checks reject a changed signing certificate, a non-increasing versionCode, an incorrect tag, and an APK
+Release checks reject a signer other than the pinned public key, a non-increasing versionCode, and an APK
 whose package/version differs from the source. Published versions are not overwritten.
 
 ## Add it in Obtainium
@@ -48,20 +26,17 @@ Add this source URL:
 Keep **Track-only** off and pre-release/draft inclusion off. There is one universal APK per release, so no
 CPU-architecture filter is needed. If you set an APK filename filter, use `^edge-panel\.apk$`.
 
-The repository is private. In Obtainium's GitHub token setting, use a fine-grained GitHub token restricted to
-`bags156/edge-panel` with **Contents: read-only** (Metadata read access is included automatically).
-Enter this token directly into Obtainium; do not put it in an app URL, Git, an import link, or a bug report.
+The repository is public, so Obtainium needs no GitHub token for it.
 The source URL above needs no query parameters and stays the same across releases.
 
-## Moving from a debug test APK
+## Moving from an earlier test APK
 
-First tap **Back up pins and edge** in the installed test app. A release key cannot update an earlier APK signed
-with a temporary debug key, so switching to the first release requires one uninstall/reinstall. Then restore
-the layout, grant display-over-other-apps permission again, and tap Start.
-Subsequent release APKs keep the same signing key and can update in place through Obtainium.
+APKs built before version 0.4.0 were signed with temporary debug keys, so switching to the first release needs one
+uninstall. First tap **Back up pins and edge** (or **Back up layout**) in the installed app and save the file. Then
+uninstall, install the release, restore the layout, grant display-over-other-apps permission again, and tap Start.
+Every later build is signed with the same public key and updates in place.
 
 ## References
 
 - [Obtainium sources and GitHub settings](https://wiki.obtainium.imranr.dev/sources/)
 - [Android app signing and update identity](https://developer.android.com/studio/publish/app-signing)
-- [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)

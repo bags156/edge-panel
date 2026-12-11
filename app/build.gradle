@@ -8,8 +8,8 @@ android {
         applicationId 'dev.bags156.edgepanel'
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName '0.3.0'
+        versionCode 4
+        versionName '0.4.0'
     }
 
     compileOptions {
@@ -17,28 +17,21 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // Every build, debug or release, from any machine, is signed with the public key in signing/,
+    // so any build installs over any other and Obtainium can update in place. No secrets are
+    // involved; see signing/README.md for the trade-off.
     signingConfigs {
-        release {
-            def keystore = System.getenv('EDGE_PANEL_KEYSTORE_FILE')
-            if (keystore) {
-                storeFile file(keystore)
-                storePassword System.getenv('EDGE_PANEL_KEYSTORE_PASSWORD')
-                keyAlias 'edge-panel'
-                keyPassword System.getenv('EDGE_PANEL_KEYSTORE_PASSWORD')
-            }
+        open {
+            storeFile rootProject.file('signing/public-release.p12')
+            storeType 'pkcs12'
+            storePassword 'android'
+            keyAlias 'edgepanel'
+            keyPassword 'android'
         }
     }
     buildTypes {
-        release { signingConfig signingConfigs.release }
-    }
-}
-
-// Release builds must never silently fall back to an unsigned or temporary debug APK.
-tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
-    doFirst {
-        if (!System.getenv('EDGE_PANEL_KEYSTORE_FILE') || !System.getenv('EDGE_PANEL_KEYSTORE_PASSWORD')) {
-            throw new GradleException('Release signing is not configured. See docs/OBTAINIUM.md.')
-        }
+        debug { signingConfig signingConfigs.open }
+        release { signingConfig signingConfigs.open }
     }
 }
 

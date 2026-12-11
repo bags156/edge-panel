@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Edge Panel</string>
+    <string name="accessibility_summary">Lets panel tools press Home, Back, Recent apps, Screenshot and Lock screen.</string>
+    <string name="accessibility_description">Edge Panel uses this only to press system buttons when you tap one of its quick tools: Home, Back, Recent apps, Notifications, Quick settings, Power menu, Screenshot, Lock screen and Split screen. It does not read, record or send anything on your screen.</string>
 </resources>

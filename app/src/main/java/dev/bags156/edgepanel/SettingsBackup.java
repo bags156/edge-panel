@@ -11,43 +11,43 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
 
-/** Versioned interchange format. It never contains permissions or service-enabled state. */
+/**
+ * Versioned interchange format. It never contains permissions, service-enabled state or widgets
+ * (widget IDs belong to one installation and can't be carried to another).
+ * Version 2 holds a full layout; version 1 files (ordered pins and an edge) still restore.
+ */
 final class SettingsBackup {
-    static final int MAX_BYTES = 65536;
-    private static final int MAX_PINS = 512;
-    final List<String> pins;
-    final boolean right;
+    static final int MAX_BYTES = 1024 * 1024;
+    static final int VERSION = 2;
+    static final String FORMAT = "dev.bags156.edgepanel.settings";
+    private static final int MAX_V1_PINS = 512;
+    final Layout layout;
 
-    SettingsBackup(List<String> pins, boolean right) {
-        if (pins == null || pins.size() > MAX_PINS) throw new IllegalArgumentException("Too many pinned apps");
-        LinkedHashSet<String> unique = new LinkedHashSet<>();
-        for (String pin : pins) {
-            if (pin == null || pin.length() > 512 || !pin.matches("[\\p{L}\\p{N}_.$]+/[\\p{L}\\p{N}_.$]+")) {
-                throw new IllegalArgumentException("Backup contains an invalid app entry");
-            }
-            unique.add(pin);
-        }
-        this.pins = Collections.unmodifiableList(new ArrayList<>(unique));
-        this.right = right;
+    SettingsBackup(Layout layout) {
+        if (layout == null) throw new IllegalArgumentException("Nothing to back up");
+        this.layout = layout;
+    }
+
+    /** A version 1 layout: launcher components in order, on the left or right edge. */
+    static SettingsBackup fromPins(List<String> pins, boolean right) {
+        if (pins == null || pins.size() > MAX_V1_PINS) throw new IllegalArgumentException("Too many pinned apps");
+        return new SettingsBackup(Layout.fromPins(pins, right));
     }
 
     String encode() throws JSONException {
-        String json = new JSONObject().put("format", "dev.bags156.edgepanel.settings")
-                .put("version", 1).put("edge", right ? "right" : "left")
-                .put("pins", new JSONArray(pins)).toString(2);
+        String json = new JSONObject().put("format", FORMAT).put("version", VERSION)
+                .put("layout", layout.toJson(false)).toString(2);
         if (json.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
-            throw new IllegalArgumentException("Backup exceeds 64 KB");
+            throw new IllegalArgumentException("Backup exceeds 1 MB");
         }
         return json;
     }
 
     static SettingsBackup decode(String json) throws JSONException {
         if (json.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
-            throw new IllegalArgumentException("Backup exceeds 64 KB");
+            throw new IllegalArgumentException("Backup exceeds 1 MB");
         }
         JSONTokener tokens = new JSONTokener(json);
         Object parsed = tokens.nextValue();
@@ -55,35 +55,42 @@ final class SettingsBackup {
             throw new IllegalArgumentException("Choose an Edge Panel settings backup");
         }
         JSONObject object = (JSONObject) parsed;
-        if (!"dev.bags156.edgepanel.settings".equals(object.get("format"))) {
+        if (!object.has("format") || !FORMAT.equals(object.get("format"))) {
             throw new IllegalArgumentException("Choose an Edge Panel settings backup");
         }
-        Object version = object.get("version");
-        if (!(version instanceof Number) || ((Number) version).doubleValue() != 1.0) {
-            throw new IllegalArgumentException("This backup version is not supported");
-        }
+        Object version = object.has("version") ? object.get("version") : null;
+        if (!(version instanceof Number)) throw new IllegalArgumentException("This backup version is not supported");
+        double number = ((Number) version).doubleValue();
+        if (number == 1.0) return decodeVersion1(object);
+        if (number != 2.0) throw new IllegalArgumentException("This backup version is not supported");
+        Object layout = object.has("layout") ? object.get("layout") : null;
+        if (!(layout instanceof JSONObject)) throw new IllegalArgumentException("Choose an Edge Panel settings backup");
+        return new SettingsBackup(Layout.fromJson((JSONObject) layout, false));
+    }
+
+    private static SettingsBackup decodeVersion1(JSONObject object) throws JSONException {
         Object edge = object.get("edge");
         if (!"left".equals(edge) && !"right".equals(edge)) {
             throw new IllegalArgumentException("Backup contains an invalid edge setting");
         }
         JSONArray array = object.getJSONArray("pins");
-        if (array.length() > MAX_PINS) throw new IllegalArgumentException("Too many pinned apps");
+        if (array.length() > MAX_V1_PINS) throw new IllegalArgumentException("Too many pinned apps");
         List<String> pins = new ArrayList<>();
         for (int i = 0; i < array.length(); i++) {
             Object pin = array.get(i);
             if (!(pin instanceof String)) throw new IllegalArgumentException("Backup contains an invalid app entry");
             pins.add((String) pin);
         }
-        return new SettingsBackup(pins, "right".equals(edge));
+        return fromPins(pins, "right".equals(edge));
     }
 
     static SettingsBackup read(InputStream input) throws IOException, JSONException {
         if (input == null) throw new IOException("Could not open the backup");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        byte[] buffer = new byte[4096];
+        byte[] buffer = new byte[8192];
         int count;
         while ((count = input.read(buffer)) != -1) {
-            if (bytes.size() + count > MAX_BYTES) throw new IOException("Backup exceeds 64 KB");
+            if (bytes.size() + count > MAX_BYTES) throw new IOException("Backup exceeds 1 MB");
             bytes.write(buffer, 0, count);
         }
         String text = StandardCharsets.UTF_8.newDecoder()
