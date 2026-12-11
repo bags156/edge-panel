@@ -16,6 +16,7 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Move pins up/down, close and reopen Settings | Chosen order persists |
 | Restart service several times | One handle, with no duplicate windows |
 | Swipe inward on left and right edges | Panel opens without launching an underlying app |
+| Short, quick swipe in from the handle with gesture navigation on | Panel opens and stays open; the app underneath doesn't go back |
 | Tap handle, tap Close, tap outside | Opens and dismisses predictably |
 | Open an app from the panel | Correct app opens; panel closes |
 | Uninstall one pinned app | Other pins still work; missing pin can be removed in Settings |
