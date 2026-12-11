@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Run by .github/workflows/screenshots.yml inside a booted emulator. Installs the debug APK, seeds a
+# sample layout (debug builds only), and captures the settings screens and the live panel.
+set -uo pipefail
+
+PKG=dev.bags156.edgepanel
+OUT=shots
+mkdir -p "$OUT"
+
+adb shell settings put system screen_off_timeout 1800000 || true
+adb shell svc power stayon true || true
+adb shell wm dismiss-keyguard || true
+adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+
+shoot() {
+  sleep "${2:-3}"
+  adb exec-out screencap -p > "$OUT/$1.png"
+  echo "captured $1"
+}
+
+scroll_down() { adb shell input swipe 540 1900 540 700 600; }
+
+# Taps the centre of the first on-screen element whose text contains $1.
+tap_text() {
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml > ui.xml
+  local point
+  point=$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+needle = sys.argv[1]
+try:
+    nodes = list(ET.parse("ui.xml").iter("node"))
+except ET.ParseError:
+    nodes = []
+for node in nodes:
+    if needle in (node.get("text") or "") or needle == (node.get("content-desc") or ""):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+PY
+)
+  if [ -n "$point" ]; then adb shell input tap $point; else echo "text not found: $1"; fi
+}
+
+launch() { adb shell am start -W -n "$PKG/.MainActivity" "$@" > /dev/null; }
+
+# Settings with a sample layout.
+adb shell am force-stop "$PKG"
+launch -a dev.bags156.edgepanel.DEMO
+shoot 01-settings-top 5
+scroll_down; shoot 02-settings-middle 2
+scroll_down; shoot 03-settings-bottom 2
+
+# Look: the pinned live preview and its controls.
+adb shell am force-stop "$PKG"; launch
+sleep 2
+scroll_down
+tap_text "Handle and panel"
+shoot 04-look 3
+scroll_down; shoot 05-look-controls 2
+tap_text "Lavender"
+shoot 06-look-lavender 2
+
+# A page's editor and the app picker.
+adb shell input keyevent KEYCODE_BACK; sleep 2
+tap_text "9 items"
+shoot 07-page 3
+scroll_down; sleep 1
+tap_text "Choose from everything installed."
+shoot 08-app-picker 3
+adb shell input keyevent KEYCODE_BACK; sleep 1
+
+# The real panel over the home screen, and the handle on its own.
+adb shell input keyevent KEYCODE_HOME; sleep 2
+launch -a dev.bags156.edgepanel.SHOW_PANEL
+shoot 09-panel 4
+adb shell input keyevent KEYCODE_BACK
+shoot 10-handle 3
+
+adb shell dumpsys activity services "$PKG" | head -40 > "$OUT/service.txt" || true
+adb logcat -d -s EdgePanel AndroidRuntime > "$OUT/logcat.txt" || true

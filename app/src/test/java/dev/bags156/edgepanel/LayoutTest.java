@@ -22,6 +22,7 @@ public class LayoutTest {
         layout.columns = 4;
         layout.iconSize = 48;
         layout.labels = false;
+        layout.background = Layout.DARK;
         layout.autoStart = false;
         Layout.Page apps = layout.pages.get(0);
         Layout.Item popup = Layout.Item.app("com.example/.Main");
@@ -81,9 +82,32 @@ public class LayoutTest {
         Layout loaded = Layout.fromJson(new JSONObject().put("pages", new org.json.JSONArray()), true);
         assertEquals(Layout.RIGHT, loaded.edge);
         assertEquals(3, loaded.columns);
-        assertEquals(14, loaded.handleWidth);
+        assertEquals(5, loaded.handleWidth);
+        assertEquals(Layout.BLACK, loaded.background);
         assertTrue(loaded.autoStart);
         assertEquals(1, loaded.pages.size());
+    }
+
+    @Test public void layoutsFrom040MoveToTheNewLookOnlyWhereUnchanged() throws Exception {
+        JSONObject old = full().toJson(true);
+        old.remove("style");
+        old.getJSONObject("handle").put("width", 14).put("height", 112).put("color", "#93C5FD").put("opacity", 100);
+        old.getJSONObject("panel").put("iconSize", 56).remove("background");
+        Layout moved = Layout.fromJson(old, true);
+        assertEquals(5, moved.handleWidth);
+        assertEquals(64, moved.handleHeight);
+        assertEquals(Layout.DEFAULT_COLOR, moved.handleColor);
+        assertEquals(80, moved.handleOpacity);
+        assertEquals(52, moved.iconSize);
+        assertEquals(Layout.BLACK, moved.background);
+        JSONObject chosen = full().toJson(true);
+        chosen.remove("style");
+        Layout kept = Layout.fromJson(chosen, true);
+        assertEquals(20, kept.handleWidth);
+        assertEquals("#FCD34D", kept.handleColor);
+        assertEquals(0, kept.handleOpacity);
+        assertEquals(48, kept.iconSize);
+        assertEquals(Layout.STYLE, kept.toJson(true).getInt("style"));
     }
 
     @Test public void pinsFromVersion1KeepTheirOrder() {

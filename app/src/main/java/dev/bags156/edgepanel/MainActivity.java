@@ -2,19 +2,23 @@ package dev.bags156.edgepanel;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -23,19 +27,24 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.ContactsContract;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
-import android.widget.Button;
-import android.widget.CheckBox;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
@@ -48,35 +57,48 @@ import java.nio.charset.StandardCharsets;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import org.json.JSONException;
 
+/** Settings, in Message Center's style: grouped rows, bottom sheets, and a live preview of the panel. */
 public final class MainActivity extends Activity {
     static final String RESTART = "dev.bags156.edgepanel.RESTART";
+    /** Turns the panel on and opens it over whatever is underneath. */
+    static final String SHOW = "dev.bags156.edgepanel.SHOW_PANEL";
+    /** Debug builds only: a sample layout, for emulator screenshots. */
+    static final String DEMO = "dev.bags156.edgepanel.DEMO";
     private static final int NOTIFY_PERMISSION = 10, CALL_PERMISSION = 11;
-    private static final int EXPORT = 20, IMPORT = 21, CONTACT = 22, SHORTCUT = 23, BIND_WIDGET = 24, CONFIGURE_WIDGET = 25;
+    private static final int EXPORT = 20, IMPORT = 21, CONTACT = 22, SHORTCUT = 23, BIND_WIDGET = 24, CONFIGURE_WIDGET = 25, SCREENSHOT = 26;
     private static final int HOME = 0, PAGE = 1, FOLDER = 2, LOOK = 3;
-    private static final String[] SWATCHES = {"#93C5FD", "#FFFFFF", "#94A3B8", "#111827", "#86EFAC", "#FCD34D", "#F9A8D4", "#C4B5FD"};
 
     private PanelPreferences prefs;
     private Layout layout;
     private LinearLayout body;
     private ScrollView scroller;
+    private FrameLayout stage;
+    private int stagePage;
+    private final PanelView.State stageState = new PanelView.State();
     private String shownScreen;
-    private int screen = HOME, pageIndex, folderIndex = -1;
+    private int screen = HOME, pageIndex, folderIndex = -1, importPage;
     private String pendingExport;
     private int pendingWidget = -1;
-    private boolean restartRequested;
+    private boolean restartRequested, showRequested;
     private BackCallbacks back;
     private final ExecutorService fileWork = Executors.newSingleThreadExecutor();
+    private final ExecutorService iconWork = Executors.newSingleThreadExecutor();
+    private final Map<String, Drawable> icons = new HashMap<>();
+    private final Map<String, Drawable> listIcons = new ConcurrentHashMap<>();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -87,15 +109,23 @@ public final class MainActivity extends Activity {
             screen = state.getInt("screen", HOME);
             pageIndex = state.getInt("page", 0);
             folderIndex = state.getInt("folder", -1);
+            importPage = state.getInt("import_page", 0);
         } else {
-            restartRequested = RESTART.equals(getIntent().getAction());
+            take(getIntent());
         }
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (RESTART.equals(intent.getAction())) restartRequested = true;
+        take(intent);
+    }
+
+    private void take(Intent intent) {
+        String action = intent == null ? null : intent.getAction();
+        if (RESTART.equals(action)) restartRequested = true;
+        if (SHOW.equals(action)) showRequested = true;
+        if (DEMO.equals(action) && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) seedDemo();
     }
 
     @Override public void onResume() {
@@ -103,7 +133,12 @@ public final class MainActivity extends Activity {
         render();
         if (restartRequested) {
             restartRequested = false;
-            startPanel();
+            turnOn(false);
+        }
+        if (showRequested) {
+            showRequested = false;
+            turnOn(true);
+            moveTaskToBack(true);
         }
     }
 
@@ -120,14 +155,28 @@ public final class MainActivity extends Activity {
         int keepScroll = key.equals(shownScreen) && scroller != null ? scroller.getScrollY() : 0;
         shownScreen = key;
 
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Style.BLACK);
+        root.setOnApplyWindowInsetsListener(this::padForSystemBars);
+        if (screen != HOME) {
+            String title = screen == LOOK ? "Handle and panel" : screen == FOLDER ? openFolder().label : layout.pages.get(pageIndex).name;
+            root.addView(topBar(title));
+        }
+        stage = null;
+        if (screen == LOOK) {
+            // The preview stays in view while the controls below it scroll.
+            root.addView(previewStage(0, 290), stageParams());
+        }
         scroller = new ScrollView(this);
+        scroller.setVerticalScrollBarEnabled(false);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(24), dp(24), dp(24), dp(24));
+        body.setPadding(dp(16), screen == HOME ? dp(20) : dp(4), dp(16), dp(36));
         scroller.addView(body);
-        scroller.setOnApplyWindowInsetsListener(this::padForSystemBars);
-        setContentView(scroller);
-        scroller.requestApplyInsets();
+        root.addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        setContentView(root);
+        root.requestApplyInsets();
         switch (screen) {
             case PAGE: renderPage(); break;
             case FOLDER: renderFolder(); break;
@@ -141,7 +190,8 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private WindowInsets padForSystemBars(View view, WindowInsets insets) {
         if (Build.VERSION.SDK_INT >= 30) {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()
+                    | WindowInsets.Type.displayCutout());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
         } else {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
@@ -151,163 +201,179 @@ public final class MainActivity extends Activity {
     }
 
     private void renderHome() {
-        text("Edge Panel", 30);
-        text("Your apps, one swipe away.", 18);
-        boolean permission = Settings.canDrawOverlays(this);
-        text("Overlay permission: " + (permission ? "granted" : "needed")
-                + "\nPanel service: " + (OverlayService.running ? "running" : "stopped"), 15);
-        button("1. Allow display over other apps", () -> {
-            Intent request = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
-            if (!tryStart(request)) tryStart(new Intent(Settings.ACTION_SETTINGS));
-        });
-        button("2. Choose apps for " + layout.pages.get(0).name, () -> { pageIndex = 0; pickApps(layout.pages.get(0).items); });
-        button("3. Start / restart panel", this::startPanel);
-        button("Stop panel", () -> {
-            prefs.setEnabled(false);
-            stopService(new Intent(this, OverlayService.class));
-            render();
-        });
+        TextView title = Style.text(this, "Edge Panel", 30, Style.INK, true);
+        title.setPadding(dp(4), 0, 0, 0);
+        body.addView(title);
+        TextView tagline = Style.text(this, "Your apps, one swipe away.", 15, Style.MUTED, false);
+        tagline.setPadding(dp(4), dp(2), 0, dp(14));
+        body.addView(tagline);
 
-        section("Pages");
+        boolean permission = Settings.canDrawOverlays(this);
+        boolean on = prefs.enabled() && OverlayService.running;
+        LinearLayout status = group(null);
+        if (!permission) {
+            row(status, R.drawable.ic_side, Style.RED, "Allow showing over other apps",
+                    "Edge Panel needs this for the handle and the panel.", "", this::askOverlayPermission);
+        }
+        String side = Layout.BOTH.equals(layout.edge) ? "either edge" : "the " + layout.edge + " edge";
+        toggle(status, R.drawable.ic_power, Style.GREEN, "Edge Panel", on ? "On · swipe in from " + side : "Off", on, this::setOn);
+        row(status, R.drawable.ic_eye, Style.PURPLE, "Show the panel", "Opens it now, so you can see your changes.", null,
+                () -> turnOn(true));
+
+        label("Preview");
+        body.addView(previewStage(0, 300), stageParams());
+
+        LinearLayout pages = group("Your panel");
         for (int i = 0; i < layout.pages.size(); i++) {
             Layout.Page page = layout.pages.get(i);
             final int index = i;
-            button(page.name + " · " + page.items.size() + (page.items.size() == 1 ? " item" : " items"),
+            row(pages, R.drawable.ic_apps, Style.BLUE, page.name, count(page.items.size()), "",
                     () -> { pageIndex = index; screen = PAGE; render(); });
         }
-        if (layout.pages.size() < Layout.MAX_PAGES) button("+ Add page", () -> askText("New page", "", 40, name -> {
-            layout.pages.add(new Layout.Page(name));
-            pageIndex = layout.pages.size() - 1;
-            screen = PAGE;
-            save();
-        }));
+        row(pages, R.drawable.ic_image, Style.TEAL, "Add apps from a screenshot",
+                "Pick a screenshot, like one of the Panels app, and Edge Panel finds those apps.", null, () -> {
+                    if (layout.pages.size() == 1) importScreenshot(0);
+                    else choosePage("Add them to", this::importScreenshot);
+                });
+        if (layout.pages.size() < Layout.MAX_PAGES) {
+            row(pages, R.drawable.ic_add, Style.GRAY, "Add a page", null, null, () -> askText("New page", "", "Page name", 40, name -> {
+                layout.pages.add(new Layout.Page(name));
+                pageIndex = layout.pages.size() - 1;
+                screen = PAGE;
+                save();
+            }));
+        }
 
-        section("Look and feel");
-        button("Handle, edges and panel size", () -> { screen = LOOK; render(); });
+        LinearLayout look = group("Look");
+        colorRow(look);
+        row(look, R.drawable.ic_sliders, Style.PURPLE, "Handle and panel", "Side, size, position, columns and background.", "",
+                () -> { screen = LOOK; render(); });
 
-        section("Start automatically");
-        toggle("Start after a restart or app update", layout.autoStart, on -> { layout.autoStart = on; prefs.save(layout); });
-        text("Only if the panel was running. On OnePlus and other ColorOS phones, also turn on auto launch for "
-                + "Edge Panel in its battery settings, or the phone may block this.", 13);
+        LinearLayout behavior = group("Behavior");
+        toggle(behavior, R.drawable.ic_rotate, Style.GREEN, "Start after a restart or update",
+                "Only if it was on. On ColorOS, also allow auto launch in battery settings.", layout.autoStart,
+                value -> { layout.autoStart = value; prefs.save(layout); });
+        toggle(behavior, R.drawable.ic_fullscreen, Style.ORANGE, "Hide in full-screen apps", "Videos and games. Experimental.",
+                layout.hideInFullscreen, value -> { layout.hideInFullscreen = value; prefs.save(layout); });
+        toggle(behavior, R.drawable.ic_keyboard, Style.ORANGE, "Hide while typing", "Experimental.",
+                layout.hideWithKeyboard, value -> { layout.hideWithKeyboard = value; prefs.save(layout); });
+        toggle(behavior, R.drawable.ic_vibrate, Style.PINK, "Vibrate when it opens", null,
+                layout.haptics, value -> { layout.haptics = value; prefs.save(layout); });
 
-        section("Optional permissions");
-        boolean accessibility = PanelAccessibility.enabled(this);
-        button("Accessibility: " + (accessibility ? "on" : "off") + " · for the Home, Back, Recent apps, Screenshot and Lock tools",
-                () -> tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        boolean system = Settings.System.canWrite(this);
-        button("Modify system settings: " + (system ? "allowed" : "not allowed") + " · for the Brightness and Auto-rotate tools",
+        LinearLayout permissions = group("Permissions");
+        row(permissions, R.drawable.ic_accessibility, Style.BLUE, "Accessibility",
+                "For the Home, Back, Recent apps, Screenshot and Lock tools. Reads nothing on screen.",
+                PanelAccessibility.enabled(this) ? "On" : "Off", () -> tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        row(permissions, R.drawable.ic_sliders, Style.AMBER, "Modify system settings", "For the Brightness and Auto-rotate tools.",
+                Settings.System.canWrite(this) ? "Allowed" : "Off",
                 () -> tryStart(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        row(permissions, R.drawable.ic_battery, Style.GREEN, "Battery and auto launch",
+                "If the handle disappears, allow background activity here.", "",
+                () -> tryStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
 
-        section("Backup");
-        button("Back up layout", () -> {
+        LinearLayout backup = group("Backup");
+        row(backup, R.drawable.ic_upload, Style.BLUE, "Back up layout", "Save your pages and look to a file.", null, () -> {
             try {
                 pendingExport = new SettingsBackup(layout).encode();
-                openPicker(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, "EdgePanel-settings.json"), EXPORT);
+                if (!tryStartForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, "EdgePanel-settings.json"), EXPORT)) {
+                    toast("No file picker is available on this phone");
+                }
             } catch (JSONException | IllegalArgumentException error) {
                 showFileError(error);
             }
         });
-        button("Restore layout", () -> openPicker(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/json", "text/plain", "application/octet-stream"}), IMPORT));
-        button("App battery settings", () -> tryStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName()))));
-        text("Swipe inward from the edge handle, or tap it. Tap outside the panel, press Back or tap Close to dismiss it. "
-                + "Long-press an app in the panel to open it in a pop-up window.", 15);
-        String error = prefs.values.getString("last_error", "None recorded");
-        text("Last service error\n" + error, 13);
-        button("Clear last error", () -> { prefs.values.edit().remove("last_error").apply(); render(); });
+        row(backup, R.drawable.ic_download, Style.BLUE, "Restore layout", "From a backup file. Widgets aren't included.", null,
+                () -> {
+                    if (!tryStartForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                            .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/json", "text/plain", "application/octet-stream"}), IMPORT)) {
+                        toast("No file picker is available on this phone");
+                    }
+                });
+
+        String error = prefs.values.getString("last_error", null);
+        if (error != null) {
+            LinearLayout problem = group("Last problem");
+            row(problem, R.drawable.ic_info, Style.RED, error, null, "Clear",
+                    () -> { prefs.values.edit().remove("last_error").apply(); render(); });
+        }
+        TextView help = Style.text(this, "Swipe in from the handle, or tap it. Hold the handle to drag it somewhere else. "
+                + "Long-press an app in the panel to open it in a pop-up window.", 13, Style.MUTED, false);
+        help.setPadding(dp(4), dp(18), dp(4), 0);
+        body.addView(help);
     }
 
     private void renderPage() {
         Layout.Page page = layout.pages.get(pageIndex);
-        button("‹ All settings", this::goUp);
-        text(page.name, 26);
-        button("Rename page", () -> askText("Rename page", page.name, 40, name -> { page.name = name; save(); }));
+        body.addView(previewStage(pageIndex, 280), stageParams());
+        LinearLayout items = group("On this page · tap one to change it");
+        itemRows(items, page.items, false);
+        LinearLayout add = group("Add");
+        addRows(add, page.items, false);
+        LinearLayout manage = group("Page");
+        row(manage, R.drawable.ic_text, Style.GRAY, "Rename", null, null,
+                () -> askText("Rename page", page.name, "Page name", 40, name -> { page.name = name; save(); }));
+        if (pageIndex > 0) row(manage, R.drawable.ic_up, Style.GRAY, "Move earlier", null, null, () -> movePage(-1));
+        if (pageIndex < layout.pages.size() - 1) row(manage, R.drawable.ic_down, Style.GRAY, "Move later", null, null, () -> movePage(1));
         if (layout.pages.size() > 1) {
-            if (pageIndex > 0) button("Move page earlier", () -> movePage(-1));
-            if (pageIndex < layout.pages.size() - 1) button("Move page later", () -> movePage(1));
-            button("Delete page", () -> new AlertDialog.Builder(this).setTitle("Delete " + page.name + "?")
-                    .setMessage("Its " + page.items.size() + " items will be removed from the panel.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Delete", (dialog, which) -> {
+            dangerRow(manage, "Delete page", () -> confirm("Delete " + page.name + "?",
+                    "Its " + count(page.items.size()) + " will be removed from the panel.", "Delete", () -> {
                         layout.pages.remove(pageIndex);
                         pageIndex = 0;
                         screen = HOME;
                         save();
-                    }).show());
+                    }));
         }
-        section("Items · tap one to change it");
-        itemList(page.items, false);
-        section("Add to this page");
-        addButtons(page.items, false);
     }
 
     private void renderFolder() {
         Layout.Item folder = openFolder();
-        button("‹ Back to " + layout.pages.get(pageIndex).name, this::goUp);
-        text(folder.label + " (folder)", 26);
-        button("Rename folder", () -> askText("Rename folder", folder.label, 100, name -> { folder.label = name; save(); }));
-        section("Items · tap one to change it");
-        itemList(folder.items, true);
-        section("Add to this folder");
-        addButtons(folder.items, true);
+        LinearLayout items = group("In this folder · tap one to change it");
+        itemRows(items, folder.items, true);
+        LinearLayout add = group("Add");
+        addRows(add, folder.items, true);
+        LinearLayout manage = group("Folder");
+        row(manage, R.drawable.ic_text, Style.GRAY, "Rename", null, null,
+                () -> askText("Rename folder", folder.label, "Folder name", 100, name -> { folder.label = name; save(); }));
+        dangerRow(manage, "Delete folder", () -> confirm("Delete " + folder.label + "?",
+                "The folder and its " + count(folder.items.size()) + " will be removed.", "Delete", () -> {
+                    layout.pages.get(pageIndex).items.remove(folderIndex);
+                    folderIndex = -1;
+                    screen = PAGE;
+                    save();
+                }));
     }
 
     private void renderLook() {
-        button("‹ All settings", this::goUp);
-        text("Look and feel", 26);
+        LinearLayout color = group("Color");
+        colorRow(color);
+        row(color, R.drawable.ic_palette, Style.PINK, "Custom color", "Any color, as a hex code like #7DD3FC.", layout.handleColor,
+                () -> askText("Custom color", layout.handleColor, "#RRGGBB", 7, value -> {
+                    String hex = value.startsWith("#") ? value : "#" + value;
+                    if (!hex.matches("#[0-9A-Fa-f]{6}")) { toast("Use six hex digits, like #7DD3FC"); return; }
+                    layout.handleColor = hex.toUpperCase(Locale.ROOT);
+                    save();
+                }));
 
-        section("Edges");
-        LinearLayout edges = new LinearLayout(this);
-        String[][] choices = {{Layout.LEFT, "Left"}, {Layout.RIGHT, "Right"}, {Layout.BOTH, "Both"}};
-        for (String[] choice : choices) {
-            Button option = new Button(this);
-            option.setAllCaps(false);
-            option.setText((choice[0].equals(layout.edge) ? "✓ " : "") + choice[1]);
-            option.setOnClickListener(v -> { layout.edge = choice[0]; save(); });
-            edges.addView(option, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        }
-        body.addView(edges);
+        LinearLayout handle = group("Handle");
+        segmented(handle, "Side", new String[] {"Left", "Right", "Both"}, new String[] {Layout.LEFT, Layout.RIGHT, Layout.BOTH},
+                layout.edge, value -> { layout.edge = value; save(); });
+        slider(handle, "Thickness", " dp", 3, 16, layout.handleWidth, value -> layout.handleWidth = value);
+        slider(handle, "Length", " dp", 32, 200, layout.handleHeight, value -> layout.handleHeight = value);
+        slider(handle, "Opacity", "%", 0, 100, layout.handleOpacity, value -> layout.handleOpacity = value);
+        slider(handle, "Position from the top", "%", 5, 95, layout.handlePosition, value -> layout.handlePosition = value);
+        note(handle, "You can also hold the handle and drag it. At 0% opacity it's invisible but still works.");
 
-        section("Handle");
-        text("Color", 15);
-        LinearLayout swatches = new LinearLayout(this);
-        for (String color : SWATCHES) {
-            View swatch = new View(this);
-            GradientDrawable circle = new GradientDrawable();
-            circle.setShape(GradientDrawable.OVAL);
-            circle.setColor(Color.parseColor(color));
-            circle.setStroke(dp(color.equalsIgnoreCase(layout.handleColor) ? 3 : 1),
-                    color.equalsIgnoreCase(layout.handleColor) ? Color.WHITE : Color.GRAY);
-            swatch.setBackground(circle);
-            swatch.setContentDescription("Handle color " + color + (color.equalsIgnoreCase(layout.handleColor) ? ", selected" : ""));
-            swatch.setOnClickListener(v -> { layout.handleColor = color; save(); });
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(36), dp(36));
-            size.setMargins(0, dp(4), dp(10), dp(4));
-            swatches.addView(swatch, size);
-        }
-        HorizontalScrollView swatchScroll = new HorizontalScrollView(this);
-        swatchScroll.addView(swatches);
-        body.addView(swatchScroll);
-        slider("Opacity", "%", 0, 100, layout.handleOpacity, value -> layout.handleOpacity = value);
-        text("At 0% the handle is invisible but still works.", 13);
-        slider("Width", " dp", 4, 40, layout.handleWidth, value -> layout.handleWidth = value);
-        slider("Height", " dp", 40, 320, layout.handleHeight, value -> layout.handleHeight = value);
-        slider("Position from the top", "%", 5, 95, layout.handlePosition, value -> layout.handlePosition = value);
-        toggle("Hide in full-screen apps, like videos (experimental)", layout.hideInFullscreen,
-                on -> { layout.hideInFullscreen = on; prefs.save(layout); });
-        toggle("Hide while the keyboard is open (experimental)", layout.hideWithKeyboard,
-                on -> { layout.hideWithKeyboard = on; prefs.save(layout); });
-        toggle("Vibrate when the panel opens", layout.haptics, on -> { layout.haptics = on; prefs.save(layout); });
+        LinearLayout panel = group("Panel");
+        segmented(panel, "Columns", new String[] {"1", "2", "3", "4", "5"}, new String[] {"1", "2", "3", "4", "5"},
+                String.valueOf(layout.columns), value -> { layout.columns = Integer.parseInt(value); save(); });
+        slider(panel, "Icon size", " dp", 32, 72, layout.iconSize, value -> layout.iconSize = value);
+        toggle(panel, 0, 0, "Names under icons", null, layout.labels, value -> { layout.labels = value; prefs.save(layout); refreshStage(); });
+        segmented(panel, "Background", new String[] {"Black", "Dark gray"}, new String[] {Layout.BLACK, Layout.DARK},
+                layout.background, value -> { layout.background = value; save(); });
 
-        section("Panel");
-        slider("Columns", "", 1, 5, layout.columns, value -> layout.columns = value);
-        slider("Icon size", " dp", 32, 72, layout.iconSize, value -> layout.iconSize = value);
-        toggle("Show names under icons", layout.labels, on -> { layout.labels = on; prefs.save(layout); });
-
-        button("Reset look to defaults", () -> {
+        LinearLayout reset = group(null);
+        row(reset, R.drawable.ic_rotate, Style.GRAY, "Reset to defaults", "Color, handle and panel look. Your apps stay.", null, () -> {
             Layout defaults = new Layout();
             layout.edge = defaults.edge;
             layout.handleColor = defaults.handleColor;
@@ -315,12 +381,10 @@ public final class MainActivity extends Activity {
             layout.handleWidth = defaults.handleWidth;
             layout.handleHeight = defaults.handleHeight;
             layout.handlePosition = defaults.handlePosition;
-            layout.hideInFullscreen = defaults.hideInFullscreen;
-            layout.hideWithKeyboard = defaults.hideWithKeyboard;
-            layout.haptics = defaults.haptics;
             layout.columns = defaults.columns;
             layout.iconSize = defaults.iconSize;
             layout.labels = defaults.labels;
+            layout.background = defaults.background;
             save();
         });
     }
@@ -381,91 +445,212 @@ public final class MainActivity extends Activity {
         save();
     }
 
+    // ---- Live preview -------------------------------------------------------------------------
+
+    /** A small stage showing the panel and handle exactly as they'll look, updated as you change things. */
+    private View previewStage(int page, int heightDp) {
+        stage = new FrameLayout(this);
+        stagePage = page;
+        stageState.page = page;
+        stageState.folder = -1;
+        GradientDrawable wallpaper = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {0xff27324a, 0xff0d1117});
+        wallpaper.setCornerRadius(dp(24));
+        stage.setBackground(wallpaper);
+        stage.setClipToOutline(true);
+        stage.setMinimumHeight(dp(heightDp));
+        stage.setTag(heightDp);
+        stage.setContentDescription("Preview of your panel");
+        stage.post(this::refreshStage);
+        return stage;
+    }
+
+    private LinearLayout.LayoutParams stageParams() {
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        at.setMargins(screen == LOOK ? dp(16) : 0, dp(6), screen == LOOK ? dp(16) : 0, dp(6));
+        return at;
+    }
+
+    private void refreshStage() {
+        if (stage == null || stage.getWidth() == 0) return;
+        stage.removeAllViews();
+        int width = stage.getWidth(), height = dp((Integer) stage.getTag());
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        boolean right = !Layout.LEFT.equals(layout.edge);
+        String preview = "This is a preview. Tap Show the panel to try it.";
+        PanelView.Host host = new PanelView.Host() {
+            @Override public void activate(Layout.Item item, int index, boolean alternate) {
+                if (Layout.Item.FOLDER.equals(item.type)) { stageState.folder = index; refreshStage(); }
+                else toast(preview);
+            }
+            @Override public void close() { toast(preview); }
+            @Override public void edit() { if (screen != PAGE) { pageIndex = stageState.page; screen = PAGE; render(); } }
+            @Override public void showPage(int index) { stageState.page = index; stageState.folder = -1; refreshStage(); }
+            @Override public void openFolder(int index) { stageState.folder = index; refreshStage(); }
+            @Override public String toolLabel(Tools.Tool tool) { return tool.label; }
+            @Override public View widget(Layout.Item item, int w) { return null; }
+            @Override public View brightness() { return null; }
+        };
+        LinearLayout card = PanelView.build(this, layout, stageState, screenWidth, Math.round(screenHeight * 0.5f), host, icons);
+        int cardWidth = PanelView.cardWidth(this, layout, screenWidth);
+        card.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int cardHeight = card.getMeasuredHeight();
+        float scale = Math.min(1f, Math.min((height - dp(24)) / (float) cardHeight, (width * 0.82f) / cardWidth));
+        int handleCenter = Math.round(height * layout.handlePosition / 100f);
+        int top = Math.max(dp(12), Math.min(handleCenter - Math.round(cardHeight * scale / 2), height - dp(12) - Math.round(cardHeight * scale)));
+        FrameLayout.LayoutParams cardAt = new FrameLayout.LayoutParams(cardWidth, cardHeight, Gravity.TOP | (right ? Gravity.END : Gravity.START));
+        cardAt.topMargin = top;
+        cardAt.setMarginEnd(right ? dp(16) : 0);
+        cardAt.setMarginStart(right ? 0 : dp(16));
+        card.setPivotX(right ? cardWidth : 0);
+        card.setPivotY(0);
+        card.setScaleX(scale);
+        card.setScaleY(scale);
+        stage.addView(card, cardAt);
+        // The handles, at the same scale, where they sit on the screen.
+        for (boolean onRight : new boolean[] {true, false}) {
+            if (onRight && Layout.LEFT.equals(layout.edge) || !onRight && Layout.RIGHT.equals(layout.edge)) continue;
+            View bar = PanelView.bar(this, layout, onRight);
+            int barWidth = Math.max(dp(2), Math.round(dp(layout.handleWidth) * scale)), barHeight = Math.round(dp(layout.handleHeight) * scale);
+            FrameLayout.LayoutParams barAt = new FrameLayout.LayoutParams(barWidth, barHeight, Gravity.TOP | (onRight ? Gravity.END : Gravity.START));
+            barAt.topMargin = Math.max(0, Math.min(height - barHeight, handleCenter - barHeight / 2));
+            barAt.setMarginEnd(onRight ? dp(3) : 0);
+            barAt.setMarginStart(onRight ? 0 : dp(3));
+            stage.addView(bar, barAt);
+        }
+        // Keeps the stage at its height even when the scaled card leaves room below it.
+        stage.addView(new View(this), new FrameLayout.LayoutParams(1, height));
+    }
+
     // ---- Items --------------------------------------------------------------------------------
 
-    private void itemList(List<Layout.Item> items, boolean inFolder) {
-        if (items.isEmpty()) text("Nothing here yet.", 15);
+    private void itemRows(LinearLayout group, List<Layout.Item> items, boolean inFolder) {
+        if (items.isEmpty()) {
+            TextView empty = Style.text(this, inFolder ? "Nothing in this folder yet. Add something below."
+                    : "Nothing on this page yet. Add apps below.", 15, Style.MUTED, false);
+            empty.setPadding(dp(16), dp(18), dp(16), dp(18));
+            group.addView(empty);
+            return;
+        }
+        PanelView.Host labels = new PanelView.Host() {
+            @Override public void activate(Layout.Item item, int index, boolean alternate) { }
+            @Override public void close() { }
+            @Override public void edit() { }
+            @Override public void showPage(int page) { }
+            @Override public void openFolder(int index) { }
+            @Override public String toolLabel(Tools.Tool tool) { return tool.label; }
+            @Override public View widget(Layout.Item item, int width) { return null; }
+            @Override public View brightness() { return null; }
+        };
         for (int i = 0; i < items.size(); i++) {
+            Layout.Item item = items.get(i);
             final int index = i;
-            button((i + 1) + ". " + describe(items.get(i)), () -> itemMenu(items, index, inFolder));
+            boolean widget = Layout.Item.WIDGET.equals(item.type);
+            PanelView.Visual visual = widget ? null : PanelView.visual(this, layout, item, labels, icons);
+            LinearLayout line = new LinearLayout(this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(dp(14), dp(10), dp(14), dp(10));
+            line.setMinimumHeight(dp(60));
+            line.setBackground(Style.pressable(0, 0));
+            ImageView icon = new ImageView(this);
+            if (visual != null) icon.setImageDrawable(visual.icon);
+            else chip(icon, widget ? R.drawable.ic_widget : R.drawable.ic_info, widget ? Style.TEAL : Style.GRAY);
+            line.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(14), 0, dp(4), 0);
+            TextView name = Style.text(this, describe(item), 16, visual == null && !widget ? Style.MUTED : Style.INK, false);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(name);
+            TextView kind = Style.text(this, kind(item), 13, Style.MUTED, false);
+            kind.setPadding(0, dp(2), 0, 0);
+            kind.setSingleLine(true);
+            kind.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(kind);
+            line.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            line.addView(Style.text(this, "›", 18, Style.MUTED, false));
+            line.setContentDescription(describe(item) + ", " + kind(item));
+            line.setOnClickListener(v -> itemSheet(items, index, inFolder));
+            add(group, line, true);
         }
     }
 
     private String describe(Layout.Item item) {
         PackageManager packages = getPackageManager();
         switch (item.type) {
-            case Layout.Item.APP: return AppCatalog.label(packages, item.component) + (item.popup ? " · pop-up" : "");
-            case Layout.Item.PAIR:
-                return AppCatalog.label(packages, item.component) + " + " + AppCatalog.label(packages, item.second) + " · app pair";
-            case Layout.Item.CONTACT:
-                return item.label + " · " + (Layout.Item.CALL.equals(item.action) ? "call"
-                        : Layout.Item.MESSAGE.equals(item.action) ? "text" : "dialer");
-            case Layout.Item.WEB: return item.label + " · link";
-            case Layout.Item.SHORTCUT: return item.label + " · shortcut";
+            case Layout.Item.APP: return AppCatalog.label(packages, item.component);
+            case Layout.Item.PAIR: return AppCatalog.label(packages, item.component) + " + " + AppCatalog.label(packages, item.second);
             case Layout.Item.TOOL: {
                 Tools.Tool tool = Tools.find(item.tool);
-                return (tool == null ? item.tool : tool.label) + " · tool";
+                return tool == null ? item.tool : tool.label;
             }
-            case Layout.Item.FOLDER: return item.label + " · folder, " + item.items.size() + (item.items.size() == 1 ? " item" : " items");
-            case Layout.Item.WIDGET: return item.label + " · widget";
+            default: return item.label;
+        }
+    }
+
+    private String kind(Layout.Item item) {
+        switch (item.type) {
+            case Layout.Item.APP: return item.popup ? "App · opens in a pop-up" : "App";
+            case Layout.Item.PAIR: return "App pair · split screen";
+            case Layout.Item.CONTACT:
+                return "Contact · " + (Layout.Item.CALL.equals(item.action) ? "calls right away"
+                        : Layout.Item.MESSAGE.equals(item.action) ? "starts a text" : "opens the dialer");
+            case Layout.Item.WEB: return "Link · " + item.url.replaceFirst("(?i)^https?://", "");
+            case Layout.Item.SHORTCUT: return "App shortcut";
+            case Layout.Item.TOOL: return "Quick tool";
+            case Layout.Item.FOLDER: return "Folder · " + count(item.items.size());
+            case Layout.Item.WIDGET: return "Widget · " + item.height + " dp tall";
             default: return item.type;
         }
     }
 
-    private void itemMenu(List<Layout.Item> items, int index, boolean inFolder) {
+    private void itemSheet(List<Layout.Item> items, int index, boolean inFolder) {
         Layout.Item item = items.get(index);
-        List<String> labels = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
+        LinearLayout content = sheetContent(describe(item));
+        Dialog[] sheet = new Dialog[1];
         if (Layout.Item.FOLDER.equals(item.type)) {
-            labels.add("Open folder");
-            actions.add(() -> { folderIndex = index; screen = FOLDER; render(); });
+            sheetRow(content, R.drawable.ic_folder, Style.AMBER, "Open folder", false, sheet,
+                    () -> { folderIndex = index; screen = FOLDER; render(); });
         }
-        if (index > 0) { labels.add("Move up"); actions.add(() -> moveItem(items, index, -1)); }
-        if (index < items.size() - 1) { labels.add("Move down"); actions.add(() -> moveItem(items, index, 1)); }
+        if (index > 0) sheetRow(content, R.drawable.ic_up, Style.GRAY, "Move up", false, sheet, () -> moveItem(items, index, -1));
+        if (index < items.size() - 1) sheetRow(content, R.drawable.ic_down, Style.GRAY, "Move down", false, sheet, () -> moveItem(items, index, 1));
         if (Layout.Item.APP.equals(item.type)) {
-            labels.add(item.popup ? "Open full screen instead of a pop-up" : "Open in a pop-up window (experimental)");
-            actions.add(() -> { item.popup = !item.popup; save(); });
+            sheetRow(content, R.drawable.ic_window, Style.PURPLE, item.popup ? "Open full screen" : "Open in a pop-up window (experimental)",
+                    false, sheet, () -> { item.popup = !item.popup; save(); });
         }
         if (Layout.Item.CONTACT.equals(item.type)) {
-            labels.add("Change what tapping does");
-            actions.add(() -> chooseContactAction(item, false));
+            sheetRow(content, R.drawable.ic_person, Style.GREEN, "Change what tapping does", false, sheet, () -> contactSheet(item, false));
         }
         if (Layout.Item.FOLDER.equals(item.type)) {
-            labels.add("Rename folder");
-            actions.add(() -> askText("Rename folder", item.label, 100, name -> { item.label = name; save(); }));
+            sheetRow(content, R.drawable.ic_text, Style.GRAY, "Rename", false, sheet,
+                    () -> askText("Rename folder", item.label, "Folder name", 100, name -> { item.label = name; save(); }));
         }
         if (Layout.Item.WIDGET.equals(item.type)) {
-            labels.add("Change height");
-            actions.add(() -> chooseWidgetHeight(item));
+            sheetRow(content, R.drawable.ic_widget, Style.TEAL, "Change height", false, sheet, () -> widgetHeightSheet(item));
         }
         List<Layout.Item> pageItems = layout.pages.get(pageIndex).items;
         if (!inFolder && item.fitsInFolder() && hasFolder(pageItems)) {
-            labels.add("Move into a folder");
-            actions.add(() -> moveIntoFolder(pageItems, index));
+            sheetRow(content, R.drawable.ic_folder, Style.AMBER, "Move into a folder", false, sheet, () -> moveIntoFolder(pageItems, index));
         }
         if (inFolder) {
-            labels.add("Move out of the folder");
-            actions.add(() -> {
+            sheetRow(content, R.drawable.ic_up, Style.GRAY, "Move out of the folder", false, sheet, () -> {
                 if (!canAdd(pageItems, 1, false)) return;
                 items.remove(index);
                 pageItems.add(Math.min(folderIndex + 1, pageItems.size()), item);
                 save();
             });
         }
-        labels.add("Remove");
-        actions.add(() -> {
+        sheetRow(content, R.drawable.ic_delete, Style.RED, "Remove", true, sheet, () -> {
             if (Layout.Item.FOLDER.equals(item.type) && !item.items.isEmpty()) {
-                new AlertDialog.Builder(this).setTitle("Remove " + item.label + "?")
-                        .setMessage("The folder and its " + item.items.size() + " items will be removed.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Remove", (dialog, which) -> { items.remove(index); save(); }).show();
+                confirm("Remove " + item.label + "?", "The folder and its " + count(item.items.size()) + " will be removed.", "Remove",
+                        () -> { items.remove(index); save(); });
             } else {
                 items.remove(index);
                 save();
             }
         });
-        new AlertDialog.Builder(this).setTitle(describe(item))
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> actions.get(which).run()).show();
+        sheet[0] = sheet(content, false);
     }
 
     private void moveItem(List<Layout.Item> items, int index, int delta) {
@@ -482,17 +667,18 @@ public final class MainActivity extends Activity {
 
     private void moveIntoFolder(List<Layout.Item> pageItems, int index) {
         Layout.Item moving = pageItems.get(index);
-        List<Layout.Item> folders = new ArrayList<>();
-        for (Layout.Item item : pageItems) if (Layout.Item.FOLDER.equals(item.type)) folders.add(item);
-        String[] names = new String[folders.size()];
-        for (int i = 0; i < names.length; i++) names[i] = folders.get(i).label;
-        new AlertDialog.Builder(this).setTitle("Move into").setItems(names, (dialog, which) -> {
-            Layout.Item folder = folders.get(which);
-            if (!canAdd(folder.items, 1, true)) return;
-            pageItems.remove(moving);
-            folder.items.add(moving);
-            save();
-        }).show();
+        LinearLayout content = sheetContent("Move into");
+        Dialog[] sheet = new Dialog[1];
+        for (Layout.Item item : pageItems) {
+            if (!Layout.Item.FOLDER.equals(item.type)) continue;
+            sheetRow(content, R.drawable.ic_folder, Style.AMBER, item.label, false, sheet, () -> {
+                if (!canAdd(item.items, 1, true)) return;
+                pageItems.remove(moving);
+                item.items.add(moving);
+                save();
+            });
+        }
+        sheet[0] = sheet(content, false);
     }
 
     private boolean canAdd(List<Layout.Item> items, int count, boolean inFolder) {
@@ -502,20 +688,16 @@ public final class MainActivity extends Activity {
         return false;
     }
 
-    private void addButtons(List<Layout.Item> items, boolean inFolder) {
-        button("+ Apps", () -> pickApps(items));
-        button("+ App pair (experimental split screen)", () -> pickPair(items));
-        button("+ Contact", () -> {
-            if (!canAdd(items, 1, inFolder)) return;
-            if (!tryStartForResult(new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), CONTACT)) {
-                toast("No contacts app is available");
-            }
-        });
-        button("+ Website or app link", () -> addWebsite(items));
-        button("+ App shortcut", this::pickShortcut);
-        button("+ Quick tools", () -> pickTools(items));
+    private void addRows(LinearLayout group, List<Layout.Item> items, boolean inFolder) {
+        row(group, R.drawable.ic_apps, Style.BLUE, "Apps", "Choose from everything installed.", null, () -> chooseApps(items));
         if (!inFolder) {
-            button("+ Folder", () -> askText("New folder", "", 100, name -> {
+            row(group, R.drawable.ic_image, Style.TEAL, "Apps from a screenshot", "Edge Panel finds the apps in a picture.", null,
+                    () -> importScreenshot(pageIndex));
+        }
+        row(group, R.drawable.ic_toggle, Style.ORANGE, "Quick tools", "Flashlight, Wi-Fi, screenshot, brightness and more.", null,
+                () -> toolsSheet(items));
+        if (!inFolder) {
+            row(group, R.drawable.ic_folder, Style.AMBER, "Folder", null, null, () -> askText("New folder", "", "Folder name", 100, name -> {
                 if (!canAdd(items, 1, false)) return;
                 Layout.Item folder = new Layout.Item(Layout.Item.FOLDER);
                 folder.label = name;
@@ -524,37 +706,146 @@ public final class MainActivity extends Activity {
                 screen = FOLDER;
                 save();
             }));
-            button("+ Widget", this::pickWidget);
         }
+        row(group, R.drawable.ic_person, Style.GREEN, "Contact", "Call or text with one tap.", null, () -> {
+            if (!canAdd(items, 1, inFolder)) return;
+            if (!tryStartForResult(new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), CONTACT)) {
+                toast("No contacts app is available");
+            }
+        });
+        row(group, R.drawable.ic_link, Style.PURPLE, "Website or link", "Including app links like wa.me/…", null, () -> addWebsite(items));
+        row(group, R.drawable.ic_bolt, Style.PINK, "App shortcut", "From apps that offer shortcuts.", null, this::pickShortcut);
+        if (!inFolder) row(group, R.drawable.ic_widget, Style.TEAL, "Widget", null, null, this::pickWidget);
+        row(group, R.drawable.ic_pair, Style.GRAY, "App pair", "Two apps side by side. Experimental.", null, () -> pickPair(items));
     }
 
-    private void pickApps(List<Layout.Item> items) {
-        List<AppCatalog.Entry> entries = AppCatalog.load(this);
-        List<String> labels = new ArrayList<>();
-        Set<String> catalog = new HashSet<>();
-        Set<Integer> already = new LinkedHashSet<>();
-        Set<String> present = new HashSet<>();
+    // ---- Choosing apps ------------------------------------------------------------------------
+
+    /** Choose which apps are on this page or in this folder: checked ones stay or are added; unchecked ones go. */
+    private void chooseApps(List<Layout.Item> items) {
+        List<String> present = new ArrayList<>();
         for (Layout.Item item : items) if (Layout.Item.APP.equals(item.type)) present.add(item.component);
-        for (int i = 0; i < entries.size(); i++) {
-            labels.add(entries.get(i).label);
-            catalog.add(entries.get(i).component);
-            if (present.contains(entries.get(i).component)) already.add(i);
-        }
-        searchable("Choose apps", labels, true, already, picked -> {
-            Set<String> keep = new HashSet<>();
-            for (int index : picked) keep.add(entries.get(index).component);
+        appPicker("Choose apps", null, present, present, picked -> {
+            Set<String> catalog = new HashSet<>();
+            for (AppCatalog.Entry entry : AppCatalog.load(this)) catalog.add(entry.component);
+            Set<String> keep = new HashSet<>(picked);
             List<Layout.Item> updated = new ArrayList<>(items);
-            // Unchecking removes an app. Pins for apps that aren't installed right now stay until removed on purpose.
-            updated.removeIf(item -> Layout.Item.APP.equals(item.type) && catalog.contains(item.component)
-                    && !keep.contains(item.component));
-            for (int index : picked) {
-                String component = entries.get(index).component;
-                if (!present.contains(component)) updated.add(Layout.Item.app(component));
-            }
-            if (!canAdd(updated, 0, items != layout.pages.get(pageIndex).items)) return;
+            // Pins for apps that aren't installed right now stay until removed on purpose.
+            updated.removeIf(item -> Layout.Item.APP.equals(item.type) && catalog.contains(item.component) && !keep.contains(item.component));
+            for (String component : picked) if (!present.contains(component)) updated.add(Layout.Item.app(component));
+            if (!canAdd(updated, 0, targetIsFolder())) return;
             items.clear();
             items.addAll(updated);
             save();
+        });
+    }
+
+    /**
+     * A tall sheet listing every app with its icon, a search box, and check circles. Apps listed in
+     * {@code first} come first, in that order; the rest follow alphabetically.
+     */
+    private void appPicker(String title, String note, List<String> first, List<String> checkedAtStart, Consumer<List<String>> done) {
+        List<AppCatalog.Entry> all = AppCatalog.load(this);
+        List<AppCatalog.Entry> entries = new ArrayList<>();
+        for (String component : first) for (AppCatalog.Entry entry : all) if (entry.component.equals(component)) entries.add(entry);
+        for (AppCatalog.Entry entry : all) if (!first.contains(entry.component)) entries.add(entry);
+        Set<String> checked = new LinkedHashSet<>(checkedAtStart);
+        int accent = Style.accent(layout);
+
+        LinearLayout content = sheetContent(title);
+        if (note != null) {
+            TextView explain = Style.text(this, note, 14, Style.MUTED, false);
+            explain.setPadding(dp(4), 0, dp(4), dp(10));
+            content.addView(explain);
+        }
+        EditText search = field("Search apps");
+        content.addView(search);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(list);
+        LinearLayout.LayoutParams scrollAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        scrollAt.topMargin = dp(8);
+        content.addView(scroll, scrollAt);
+        TextView count = Style.text(this, "", 13, Style.MUTED, false);
+        count.setPadding(dp(4), dp(8), dp(4), dp(8));
+        content.addView(count);
+        Dialog[] sheet = new Dialog[1];
+        content.addView(primaryButton("Save", () -> { sheet[0].dismiss(); done.accept(new ArrayList<>(checked)); }));
+        Runnable counted = () -> count.setText(checked.isEmpty() ? "Nothing chosen" : checked.size() + (checked.size() == 1 ? " app chosen" : " apps chosen"));
+        Runnable fill = () -> {
+            list.removeAllViews();
+            String query = search.getText().toString().trim().toLowerCase(Locale.getDefault());
+            for (AppCatalog.Entry entry : entries) {
+                if (!query.isEmpty() && !entry.label.toLowerCase(Locale.getDefault()).contains(query)) continue;
+                LinearLayout line = new LinearLayout(this);
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                line.setPadding(dp(4), dp(8), dp(4), dp(8));
+                line.setMinimumHeight(dp(56));
+                line.setBackground(Style.pressable(0, dp(14)));
+                ImageView icon = new ImageView(this);
+                line.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+                loadIcon(icon, entry.component);
+                TextView name = Style.text(this, entry.label, 16, Style.INK, false);
+                name.setPadding(dp(14), 0, dp(8), 0);
+                name.setSingleLine(true);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                line.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                ImageView mark = new ImageView(this);
+                line.addView(mark, new LinearLayout.LayoutParams(dp(26), dp(26)));
+                checkCircle(mark, checked.contains(entry.component), accent);
+                line.setContentDescription(entry.label + (checked.contains(entry.component) ? ", chosen" : ""));
+                line.setOnClickListener(v -> {
+                    if (!checked.remove(entry.component)) checked.add(entry.component);
+                    checkCircle(mark, checked.contains(entry.component), accent);
+                    counted.run();
+                    line.setContentDescription(entry.label + (checked.contains(entry.component) ? ", chosen" : ""));
+                });
+                list.addView(line);
+            }
+            if (list.getChildCount() == 0) {
+                TextView none = Style.text(this, "No apps match", 15, Style.MUTED, false);
+                none.setPadding(dp(4), dp(16), 0, dp(16));
+                list.addView(none);
+            }
+        };
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable text) { fill.run(); }
+        });
+        fill.run();
+        counted.run();
+        sheet[0] = sheet(content, true);
+    }
+
+    private void checkCircle(ImageView mark, boolean on, int accent) {
+        if (on) {
+            mark.setImageResource(R.drawable.ic_check);
+            mark.setColorFilter(Style.BLACK);
+            mark.setBackground(Style.oval(accent));
+            mark.setPadding(dp(4), dp(4), dp(4), dp(4));
+        } else {
+            mark.setImageDrawable(null);
+            GradientDrawable ring = Style.oval(0);
+            ring.setStroke(dp(2), 0x55ffffff);
+            mark.setBackground(ring);
+        }
+    }
+
+    private void loadIcon(ImageView view, String component) {
+        Drawable cached = listIcons.get(component);
+        if (cached != null) { view.setImageDrawable(cached); return; }
+        iconWork.execute(() -> {
+            Drawable icon;
+            try {
+                icon = getPackageManager().getActivityIcon(ComponentName.unflattenFromString(component));
+            } catch (PackageManager.NameNotFoundException | RuntimeException error) {
+                return;
+            }
+            listIcons.put(component, icon);
+            runOnUiThread(() -> view.setImageDrawable(icon));
         });
     }
 
@@ -562,101 +853,226 @@ public final class MainActivity extends Activity {
         List<AppCatalog.Entry> entries = AppCatalog.load(this);
         List<String> labels = new ArrayList<>();
         for (AppCatalog.Entry entry : entries) labels.add(entry.label);
-        searchable("First app (top or left)", labels, false, Collections.emptySet(), first ->
-                searchable("Second app (bottom or right)", labels, false, Collections.emptySet(), second -> {
-                    if (!canAdd(items, 1, items != layout.pages.get(pageIndex).items)) return;
-                    Layout.Item pair = new Layout.Item(Layout.Item.PAIR);
-                    pair.component = entries.get(first.get(0)).component;
-                    pair.second = entries.get(second.get(0)).component;
-                    items.add(pair);
-                    save();
-                }));
+        pickOne("First app (top or left)", labels, first -> pickOne("Second app (bottom or right)", labels, second -> {
+            if (!canAdd(items, 1, targetIsFolder())) return;
+            Layout.Item pair = new Layout.Item(Layout.Item.PAIR);
+            pair.component = entries.get(first).component;
+            pair.second = entries.get(second).component;
+            items.add(pair);
+            save();
+        }));
     }
 
-    private void addWebsite(List<Layout.Item> items) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(8), dp(20), 0);
-        EditText name = new EditText(this);
-        name.setHint("Name");
-        name.setSingleLine(true);
-        EditText address = new EditText(this);
-        address.setHint("Address, like example.com or wa.me/15551234567");
-        address.setSingleLine(true);
-        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        box.addView(name);
-        box.addView(address);
-        new AlertDialog.Builder(this).setTitle("Add a website or app link").setView(box)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Add", (dialog, which) -> {
-                    String url = address.getText().toString().trim();
-                    if (!url.toLowerCase(Locale.ROOT).matches("https?://.*")) url = "https://" + url;
-                    if (url.length() > 2048 || !Layout.isWebAddress(url)) {
-                        toast("Enter a web address");
-                        return;
-                    }
-                    if (!canAdd(items, 1, targetIsFolder())) return;
-                    String label = name.getText().toString().trim();
-                    if (label.isEmpty()) label = Uri.parse(url).getHost() == null ? url : Uri.parse(url).getHost();
-                    Layout.Item web = new Layout.Item(Layout.Item.WEB);
-                    web.label = shorten(label, 100);
-                    web.url = url;
-                    items.add(web);
-                    save();
-                }).show();
-    }
+    // ---- Apps from a screenshot ---------------------------------------------------------------
 
-    private void pickTools(List<Layout.Item> items) {
-        List<Tools.Tool> tools = Tools.ALL;
-        String[] labels = new String[tools.size()];
-        boolean[] checked = new boolean[tools.size()];
-        Set<String> present = new HashSet<>();
-        for (Layout.Item item : items) if (Layout.Item.TOOL.equals(item.type)) present.add(item.tool);
-        for (int i = 0; i < tools.size(); i++) {
-            Tools.Tool tool = tools.get(i);
-            labels[i] = tool.label + (tool.needs == Tools.ACCESSIBILITY ? " (needs Accessibility)"
-                    : tool.needs == Tools.SYSTEM_SETTINGS ? " (needs Modify system settings)" : "");
-            checked[i] = present.contains(tool.id);
+    private void importScreenshot(int page) {
+        importPage = page;
+        Intent pick = Build.VERSION.SDK_INT >= 33 ? new Intent(MediaStore.ACTION_PICK_IMAGES)
+                : new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+        if (!tryStartForResult(pick, SCREENSHOT)
+                && !tryStartForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), SCREENSHOT)) {
+            toast("No photo picker is available on this phone");
         }
-        new AlertDialog.Builder(this).setTitle("Quick tools")
-                .setMultiChoiceItems(labels, checked, (dialog, which, on) -> checked[which] = on)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    Set<String> keep = new HashSet<>();
-                    for (int i = 0; i < tools.size(); i++) if (checked[i]) keep.add(tools.get(i).id);
-                    List<Layout.Item> updated = new ArrayList<>(items);
-                    updated.removeIf(item -> Layout.Item.TOOL.equals(item.type) && !keep.contains(item.tool));
-                    for (Tools.Tool tool : tools) {
-                        if (keep.contains(tool.id) && !present.contains(tool.id)) updated.add(Layout.Item.tool(tool.id));
+    }
+
+    private void findAppsIn(Uri picture) {
+        LinearLayout content = sheetContent("Looking for your apps…");
+        ProgressBar spinner = new ProgressBar(this);
+        spinner.setIndeterminateTintList(ColorStateList.valueOf(Style.accent(layout)));
+        content.addView(spinner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+        TextView hint = Style.text(this, "Matching app icons on your phone. Nothing leaves it.", 14, Style.MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        content.addView(hint);
+        Dialog working = sheet(content, false);
+        fileWork.execute(() -> {
+            List<String> found = new ArrayList<>();
+            String problem = null;
+            try {
+                int[][] size = new int[1][];
+                int[] pixels = readScaled(picture, size);
+                List<AppCatalog.Entry> entries = AppCatalog.load(this);
+                List<IconMatcher.Signature> signatures = new ArrayList<>();
+                Bitmap drawn = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(drawn);
+                int[] iconPixels = new int[96 * 96];
+                for (AppCatalog.Entry entry : entries) {
+                    drawn.eraseColor(Color.TRANSPARENT);
+                    try {
+                        Drawable icon = getPackageManager().getActivityIcon(ComponentName.unflattenFromString(entry.component));
+                        icon.setBounds(0, 0, 96, 96);
+                        icon.draw(canvas);
+                    } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                        // An app without a drawable icon can't be matched; it stays in the list to pick by hand.
                     }
-                    if (!canAdd(updated, 0, targetIsFolder())) return;
-                    items.clear();
-                    items.addAll(updated);
-                    save();
-                    offerToolPermissions();
-                }).show();
+                    drawn.getPixels(iconPixels, 0, 96, 0, 0, 96, 96);
+                    signatures.add(IconMatcher.sign(iconPixels, 96));
+                }
+                for (IconMatcher.Match match : IconMatcher.find(pixels, size[0][0], size[0][1], signatures)) {
+                    found.add(entries.get(match.app).component);
+                }
+            } catch (IOException | RuntimeException error) {
+                problem = String.valueOf(error.getMessage());
+            }
+            String failed = problem;
+            runOnUiThread(() -> {
+                working.dismiss();
+                if (isFinishing() || isDestroyed()) return;
+                if (failed != null && found.isEmpty()) {
+                    toast("Couldn't read that picture");
+                    return;
+                }
+                layout = prefs.layout();
+                int page = Math.min(importPage, layout.pages.size() - 1);
+                List<Layout.Item> items = layout.pages.get(page).items;
+                Set<String> present = new HashSet<>();
+                for (Layout.Item item : items) if (Layout.Item.APP.equals(item.type)) present.add(item.component);
+                String note = found.isEmpty()
+                        ? "No app icons were found in that picture. You can choose apps here instead."
+                        : "Checked in the order they appear in your screenshot. Uncheck any mistakes, add anything missed, then Save.";
+                appPicker(found.isEmpty() ? "Choose apps" : "Found " + found.size() + (found.size() == 1 ? " app" : " apps"),
+                        note, found, found, picked -> {
+                            int added = 0;
+                            for (String component : picked) {
+                                if (present.contains(component)) continue;
+                                if (!canAdd(items, 1, false)) break;
+                                items.add(Layout.Item.app(component));
+                                added++;
+                            }
+                            pageIndex = page;
+                            screen = PAGE;
+                            save();
+                            toast(added == 0 ? "Those apps were already on the page" : "Added " + added + (added == 1 ? " app" : " apps"));
+                        });
+            });
+        });
+    }
+
+    /** Reads a picture at about twice the matcher's working width, then averages it down to that width. */
+    private int[] readScaled(Uri picture, int[][] sizeOut) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(picture)) {
+            BitmapFactory.decodeStream(in, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("Not a picture");
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = 1;
+        while (bounds.outWidth / (options.inSampleSize * 2) >= IconMatcher.WORK_WIDTH * 2) options.inSampleSize *= 2;
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        Bitmap bitmap;
+        try (InputStream in = getContentResolver().openInputStream(picture)) {
+            bitmap = BitmapFactory.decodeStream(in, null, options);
+        }
+        if (bitmap == null) throw new IOException("Not a picture");
+        int width = bitmap.getWidth(), height = bitmap.getHeight();
+        int[] pixels = new int[width * height];
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+        bitmap.recycle();
+        int[] small = IconMatcher.shrink(pixels, width, height, IconMatcher.WORK_WIDTH);
+        sizeOut[0] = new int[] {Math.min(width, IconMatcher.WORK_WIDTH), IconMatcher.shrunkHeight(width, height, IconMatcher.WORK_WIDTH)};
+        return small;
+    }
+
+    // ---- Tools, links, contacts, shortcuts, widgets -------------------------------------------
+
+    private void toolsSheet(List<Layout.Item> items) {
+        Set<String> chosen = new LinkedHashSet<>();
+        for (Layout.Item item : items) if (Layout.Item.TOOL.equals(item.type)) chosen.add(item.tool);
+        Set<String> before = new HashSet<>(chosen);
+        int accent = Style.accent(layout);
+        LinearLayout content = sheetContent("Quick tools");
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(list);
+        content.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        for (Tools.Tool tool : Tools.ALL) {
+            LinearLayout line = new LinearLayout(this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(dp(4), dp(8), dp(4), dp(8));
+            line.setMinimumHeight(dp(56));
+            line.setBackground(Style.pressable(0, dp(14)));
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(Icons.symbol(this, tool.symbol, dp(36)));
+            line.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(14), 0, dp(8), 0);
+            texts.addView(Style.text(this, tool.label, 16, Style.INK, false));
+            if (tool.needs != Tools.NO_PERMISSION) {
+                texts.addView(Style.text(this, tool.needs == Tools.ACCESSIBILITY ? "Needs Accessibility" : "Needs Modify system settings",
+                        13, Style.MUTED, false));
+            }
+            line.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            ImageView mark = new ImageView(this);
+            line.addView(mark, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            checkCircle(mark, chosen.contains(tool.id), accent);
+            line.setOnClickListener(v -> {
+                if (!chosen.remove(tool.id)) chosen.add(tool.id);
+                checkCircle(mark, chosen.contains(tool.id), accent);
+            });
+            line.setContentDescription(tool.label);
+            list.addView(line);
+        }
+        Dialog[] sheet = new Dialog[1];
+        LinearLayout.LayoutParams buttonAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonAt.topMargin = dp(10);
+        content.addView(primaryButton("Save", () -> {
+            sheet[0].dismiss();
+            List<Layout.Item> updated = new ArrayList<>(items);
+            updated.removeIf(item -> Layout.Item.TOOL.equals(item.type) && !chosen.contains(item.tool));
+            for (String id : chosen) if (!before.contains(id)) updated.add(Layout.Item.tool(id));
+            if (!canAdd(updated, 0, targetIsFolder())) return;
+            items.clear();
+            items.addAll(updated);
+            save();
+            offerToolPermissions();
+        }), buttonAt);
+        sheet[0] = sheet(content, true);
     }
 
     private void offerToolPermissions() {
         if (layout.usesTool(Tools.ACCESSIBILITY) && !PanelAccessibility.enabled(this)) {
-            new AlertDialog.Builder(this).setTitle("Turn on Accessibility?")
-                    .setMessage("Home, Back, Recent apps, Screenshot, Lock screen and similar tools press those buttons "
-                            + "through Android's Accessibility service. Edge Panel's service doesn't read your screen. "
-                            + "If the switch is greyed out, open Edge Panel's App info, tap ⋮, then Allow restricted settings.")
-                    .setNegativeButton("Not now", null)
-                    .setPositiveButton("Open settings", (dialog, which) -> tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
-                    .show();
+            confirm("Turn on Accessibility?", "Home, Back, Recent apps, Screenshot, Lock screen and similar tools press those buttons "
+                    + "through Android's Accessibility service. Edge Panel's service doesn't read your screen. If the switch is greyed out, "
+                    + "open Edge Panel's App info, tap ⋮, then Allow restricted settings.", "Open settings",
+                    () -> tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         } else if (layout.usesTool(Tools.SYSTEM_SETTINGS) && !Settings.System.canWrite(this)) {
-            new AlertDialog.Builder(this).setTitle("Allow Modify system settings?")
-                    .setMessage("Brightness, Auto brightness and Auto-rotate need permission to change those settings.")
-                    .setNegativeButton("Not now", null)
-                    .setPositiveButton("Open settings", (dialog, which) -> tryStart(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                            Uri.parse("package:" + getPackageName()))))
-                    .show();
+            confirm("Allow Modify system settings?", "Brightness, Auto brightness and Auto-rotate need permission to change those settings.",
+                    "Open settings", () -> tryStart(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName()))));
         }
     }
 
-    // ---- Contacts -----------------------------------------------------------------------------
+    private void addWebsite(List<Layout.Item> items) {
+        LinearLayout content = sheetContent("Website or link");
+        EditText name = field("Name");
+        EditText address = field("Address, like example.com or wa.me/15551234567");
+        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        content.addView(name);
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gap.topMargin = dp(10);
+        content.addView(address, gap);
+        Dialog[] sheet = new Dialog[1];
+        LinearLayout.LayoutParams buttonAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonAt.topMargin = dp(16);
+        content.addView(primaryButton("Add", () -> {
+            String url = address.getText().toString().trim();
+            if (!url.toLowerCase(Locale.ROOT).matches("https?://.*")) url = "https://" + url;
+            if (url.length() > 2048 || !Layout.isWebAddress(url)) { toast("Enter a web address"); return; }
+            if (!canAdd(items, 1, targetIsFolder())) return;
+            sheet[0].dismiss();
+            String label = name.getText().toString().trim();
+            if (label.isEmpty()) label = Uri.parse(url).getHost() == null ? url : Uri.parse(url).getHost();
+            Layout.Item web = new Layout.Item(Layout.Item.WEB);
+            web.label = shorten(label, 100);
+            web.url = url;
+            items.add(web);
+            save();
+        }), buttonAt);
+        sheet[0] = sheet(content, false);
+        keyboardFor(sheet[0], name);
+    }
 
     private void readContact(Uri uri) {
         if (uri == null) return;
@@ -681,31 +1097,35 @@ public final class MainActivity extends Activity {
                 Layout.Item contact = new Layout.Item(Layout.Item.CONTACT);
                 contact.label = shorten(label, 100);
                 contact.number = digits;
-                chooseContactAction(contact, true);
+                contactSheet(contact, true);
             });
         });
     }
 
-    private void chooseContactAction(Layout.Item contact, boolean isNew) {
-        String[] choices = {"Open the dialer with the number", "Call right away (asks for phone permission)", "Start a text message"};
-        String[] actions = {Layout.Item.DIAL, Layout.Item.CALL, Layout.Item.MESSAGE};
-        new AlertDialog.Builder(this).setTitle(contact.label)
-                .setItems(choices, (dialog, which) -> {
-                    contact.action = actions[which];
-                    if (isNew) {
-                        List<Layout.Item> items = target();
-                        if (!canAdd(items, 1, targetIsFolder())) return;
-                        items.add(contact);
-                    }
-                    save();
-                    if (Layout.Item.CALL.equals(contact.action)
-                            && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(new String[] {Manifest.permission.CALL_PHONE}, CALL_PERMISSION);
-                    }
-                }).show();
+    private void contactSheet(Layout.Item contact, boolean isNew) {
+        LinearLayout content = sheetContent("When you tap " + contact.label);
+        Dialog[] sheet = new Dialog[1];
+        String[][] choices = {
+                {Layout.Item.DIAL, "Open the dialer with the number"},
+                {Layout.Item.CALL, "Call right away (asks for phone permission)"},
+                {Layout.Item.MESSAGE, "Start a text message"}};
+        for (String[] choice : choices) {
+            sheetRow(content, R.drawable.ic_person, Style.GREEN, choice[1], false, sheet, () -> {
+                contact.action = choice[0];
+                if (isNew) {
+                    List<Layout.Item> items = target();
+                    if (!canAdd(items, 1, targetIsFolder())) return;
+                    items.add(contact);
+                }
+                save();
+                if (Layout.Item.CALL.equals(contact.action)
+                        && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[] {Manifest.permission.CALL_PHONE}, CALL_PERMISSION);
+                }
+            });
+        }
+        sheet[0] = sheet(content, false);
     }
-
-    // ---- App shortcuts ------------------------------------------------------------------------
 
     private void pickShortcut() {
         PackageManager packages = getPackageManager();
@@ -715,11 +1135,11 @@ public final class MainActivity extends Activity {
             return;
         }
         Collator collator = Collator.getInstance();
-        List<String> labels = new ArrayList<>();
         creators.sort((a, b) -> collator.compare(shortcutLabel(packages, a), shortcutLabel(packages, b)));
+        List<String> labels = new ArrayList<>();
         for (ResolveInfo creator : creators) labels.add(shortcutLabel(packages, creator));
-        searchable("Add an app shortcut", labels, false, Collections.emptySet(), picked -> {
-            ActivityInfo info = creators.get(picked.get(0)).activityInfo;
+        pickOne("Add an app shortcut", labels, picked -> {
+            ActivityInfo info = creators.get(picked).activityInfo;
             Intent ask = new Intent(Intent.ACTION_CREATE_SHORTCUT).setComponent(new ComponentName(info.packageName, info.name));
             if (!tryStartForResult(ask, SHORTCUT)) toast("That app didn't open its shortcut screen");
         });
@@ -772,8 +1192,6 @@ public final class MainActivity extends Activity {
         save();
     }
 
-    // ---- Widgets ------------------------------------------------------------------------------
-
     private void pickWidget() {
         if (!canAdd(layout.pages.get(pageIndex).items, 1, false)) return;
         AppWidgetManager manager = AppWidgetManager.getInstance(this);
@@ -790,7 +1208,7 @@ public final class MainActivity extends Activity {
         providers.sort((a, b) -> collator.compare(widgetLabel(packages, a), widgetLabel(packages, b)));
         List<String> labels = new ArrayList<>();
         for (AppWidgetProviderInfo info : providers) labels.add(widgetLabel(packages, info));
-        searchable("Add a widget", labels, false, Collections.emptySet(), picked -> bindWidget(providers.get(picked.get(0))));
+        pickOne("Add a widget", labels, picked -> bindWidget(providers.get(picked)));
     }
 
     private String widgetLabel(PackageManager packages, AppWidgetProviderInfo info) {
@@ -864,28 +1282,54 @@ public final class MainActivity extends Activity {
         pendingWidget = -1;
     }
 
-    private void chooseWidgetHeight(Layout.Item widget) {
+    private void widgetHeightSheet(Layout.Item widget) {
+        LinearLayout content = sheetContent("Widget height");
+        Dialog[] sheet = new Dialog[1];
         String[] names = {"Small (120 dp)", "Medium (180 dp)", "Large (260 dp)", "Extra large (360 dp)"};
         int[] heights = {120, 180, 260, 360};
-        new AlertDialog.Builder(this).setTitle("Widget height")
-                .setItems(names, (dialog, which) -> { widget.height = heights[which]; save(); }).show();
+        for (int i = 0; i < names.length; i++) {
+            final int height = heights[i];
+            sheetRow(content, R.drawable.ic_widget, Style.TEAL, names[i] + (widget.height == height ? "  ✓" : ""), false, sheet,
+                    () -> { widget.height = height; save(); });
+        }
+        sheet[0] = sheet(content, false);
     }
 
-    // ---- Panel service ------------------------------------------------------------------------
+    // ---- Turning the panel on and off ---------------------------------------------------------
 
-    private void startPanel() {
+    private void setOn(boolean on) {
+        if (on) {
+            turnOn(false);
+        } else {
+            prefs.setEnabled(false);
+            stopService(new Intent(this, OverlayService.class));
+            scroller.postDelayed(() -> { if (!isFinishing() && !isDestroyed()) render(); }, 300);
+        }
+    }
+
+    private void askOverlayPermission() {
+        if (!tryStart(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())))) {
+            tryStart(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    /** Turns the panel on (from this visible screen, as Android requires) and, if asked, opens it right away. */
+    private void turnOn(boolean openNow) {
         if (!Settings.canDrawOverlays(this)) {
-            toast("Allow display over other apps first");
+            toast("First allow Edge Panel to show over other apps");
+            askOverlayPermission();
             return;
         }
         prefs.setEnabled(true);
         try {
-            startForegroundService(new Intent(this, OverlayService.class));
+            Intent start = new Intent(this, OverlayService.class);
+            if (openNow) start.setAction(OverlayService.OPEN);
+            startForegroundService(start);
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY_PERMISSION);
             }
-            body.postDelayed(() -> { if (!isFinishing() && !isDestroyed()) render(); }, 400);
+            if (scroller != null) scroller.postDelayed(() -> { if (!isFinishing() && !isDestroyed()) render(); }, 400);
         } catch (RuntimeException e) {
             prefs.setEnabled(false);
             prefs.recordError(e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -893,11 +1337,25 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // ---- Backup and other screens -------------------------------------------------------------
-
-    private void openPicker(Intent intent, int request) {
-        if (!tryStartForResult(intent, request)) toast("No file picker is available on this phone");
+    /** Debug builds: a believable layout from the apps on this device, for emulator screenshots. */
+    private void seedDemo() {
+        List<AppCatalog.Entry> entries = AppCatalog.load(this);
+        Layout demo = Layout.empty();
+        Layout.Page apps = demo.pages.get(0);
+        for (int i = 0; i < Math.min(8, entries.size()); i++) apps.items.add(Layout.Item.app(entries.get(i).component));
+        if (entries.size() > 10) {
+            Layout.Item folder = new Layout.Item(Layout.Item.FOLDER);
+            folder.label = "More";
+            for (int i = 8; i < Math.min(12, entries.size()); i++) folder.items.add(Layout.Item.app(entries.get(i).component));
+            apps.items.add(folder);
+        }
+        Layout.Page tools = new Layout.Page("Tools");
+        for (String id : new String[] {"flashlight", "wifi", "volume", "screenshot", "rotation", "settings"}) tools.items.add(Layout.Item.tool(id));
+        demo.pages.add(tools);
+        prefs.save(demo);
     }
+
+    // ---- Files --------------------------------------------------------------------------------
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
@@ -915,6 +1373,8 @@ public final class MainActivity extends Activity {
             readContact(data.getData());
         } else if (request == SHORTCUT) {
             addShortcut(data);
+        } else if (request == SCREENSHOT && data.getData() != null) {
+            findAppsIn(data.getData());
         } else if (request == EXPORT && data.getData() != null) {
             Uri uri = data.getData();
             String backup = pendingExport;
@@ -948,12 +1408,9 @@ public final class MainActivity extends Activity {
         Layout restored = backup.layout;
         String edge = Layout.BOTH.equals(restored.edge) ? "both edges" : "the " + restored.edge + " edge";
         int pages = restored.pages.size();
-        new AlertDialog.Builder(this).setTitle("Restore this layout?")
-                .setMessage(restored.itemCount() + " items on " + pages + (pages == 1 ? " page" : " pages") + ", on " + edge
-                        + ". This replaces your current layout. Backups don't include widgets, so add those again afterwards. "
-                        + "The panel will stop until you tap Start again.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Restore", (dialog, which) -> {
+        confirm("Restore this layout?", count(restored.itemCount()) + " on " + pages + (pages == 1 ? " page" : " pages") + ", on " + edge
+                + ". This replaces your current layout. Backups don't include widgets, so add those again afterwards. "
+                + "The panel turns off until you turn it back on.", "Restore", () -> {
                     prefs.setEnabled(false);
                     stopService(new Intent(this, OverlayService.class));
                     fileWork.execute(() -> {
@@ -961,11 +1418,10 @@ public final class MainActivity extends Activity {
                         fileResult(() -> {
                             screen = HOME;
                             render();
-                            toast(saved ? "Layout restored. Tap Start when ready."
-                                    : "Could not finish saving. Check your layout before restarting.");
+                            toast(saved ? "Layout restored. Turn Edge Panel on when ready." : "Could not finish saving. Check your layout.");
                         });
                     });
-                }).show();
+                });
     }
 
     private void fileResult(Runnable action) {
@@ -973,10 +1429,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showFileError(Exception error) {
-        new AlertDialog.Builder(this).setTitle("Backup or restore failed")
-                .setMessage(error instanceof JSONException ? "This file is not a valid Edge Panel settings backup."
-                        : error.getMessage() == null ? "Could not access this file" : error.getMessage())
-                .setPositiveButton("OK", null).show();
+        confirm("Backup or restore failed", error instanceof JSONException ? "This file is not a valid Edge Panel settings backup."
+                : error.getMessage() == null ? "Could not access this file" : error.getMessage(), null, null);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -986,66 +1440,423 @@ public final class MainActivity extends Activity {
         state.putInt("screen", screen);
         state.putInt("page", pageIndex);
         state.putInt("folder", folderIndex);
+        state.putInt("import_page", importPage);
     }
 
     @Override protected void onDestroy() {
         if (back != null && Build.VERSION.SDK_INT >= 33) back.unregister();
         fileWork.shutdown();
+        iconWork.shutdown();
         super.onDestroy();
     }
 
-    // ---- Small building blocks ----------------------------------------------------------------
+    // ---- Building blocks, as in Message Center's settings -------------------------------------
 
-    private interface Picked { void done(List<Integer> indexes); }
+    private void label(String title) {
+        TextView view = Style.text(this, title, 13, Style.MUTED, true);
+        view.setPadding(dp(16), dp(18), dp(16), dp(8));
+        body.addView(view);
+    }
 
-    /** A list dialog with a search box. Multiple choice returns the checked rows in the order they were chosen. */
-    private void searchable(String title, List<String> labels, boolean multiple, Set<Integer> initiallyChecked, Picked done) {
+    /** A rounded card that holds a set of rows, with an optional heading above it. */
+    private LinearLayout group(String title) {
+        if (title != null) label(title);
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setBackground(Style.shape(Style.CARD, dp(22)));
+        group.setClipToOutline(true);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        at.topMargin = title == null ? dp(8) : 0;
+        body.addView(group, at);
+        return group;
+    }
+
+    private void add(LinearLayout group, View row, boolean indented) {
+        if (group.getChildCount() > 0) {
+            View line = new View(this);
+            line.setBackgroundColor(Style.RULE);
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2));
+            at.setMarginStart(indented ? dp(60) : dp(16));
+            group.addView(line, at);
+        }
+        group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void chip(ImageView view, int icon, int color) {
+        view.setImageResource(icon);
+        view.setColorFilter(Color.WHITE);
+        view.setBackground(Style.shape(color, dp(10)));
+        view.setPadding(dp(6), dp(6), dp(6), dp(6));
+    }
+
+    private LinearLayout line(int icon, int color, String title, String sub) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setMinimumHeight(dp(62));
+        if (icon != 0) {
+            ImageView chip = new ImageView(this);
+            chip(chip, icon, color);
+            row.addView(chip, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        }
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(icon != 0 ? dp(14) : dp(2), 0, dp(4), 0);
+        texts.setTag("texts");
+        TextView name = Style.text(this, title, 16, Style.INK, false);
+        name.setMaxLines(4);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(name);
+        if (sub != null) {
+            TextView under = Style.text(this, sub, 13, Style.MUTED, false);
+            under.setPadding(0, dp(2), 0, 0);
+            texts.addView(under);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return row;
+    }
+
+    private TextView titleOf(LinearLayout row) {
+        return (TextView) ((LinearLayout) row.findViewWithTag("texts")).getChildAt(0);
+    }
+
+    /** A setting: a colored icon, its name, a line under it, and its value with a › when tapping it leads somewhere. */
+    private void row(LinearLayout group, int icon, int color, String title, String sub, String value, Runnable tap) {
+        LinearLayout row = line(icon, color, title, sub);
+        if (value != null) {
+            TextView shown = Style.text(this, (value.isEmpty() ? "" : value + "  ") + "›", 14, Style.MUTED, false);
+            shown.setSingleLine(true);
+            shown.setPadding(dp(8), 0, 0, 0);
+            row.addView(shown);
+        }
+        row.setBackground(Style.pressable(0, 0));
+        row.setOnClickListener(v -> tap.run());
+        row.setContentDescription(title + (value == null || value.isEmpty() ? "" : ": " + value));
+        add(group, row, icon != 0);
+    }
+
+    private void dangerRow(LinearLayout group, String title, Runnable tap) {
+        LinearLayout row = line(R.drawable.ic_delete, Style.RED, title, null);
+        titleOf(row).setTextColor(Style.DANGER);
+        row.setBackground(Style.pressable(0, 0));
+        row.setOnClickListener(v -> tap.run());
+        add(group, row, true);
+    }
+
+    private void toggle(LinearLayout group, int icon, int color, String title, String sub, boolean on, Consumer<Boolean> change) {
+        LinearLayout row = line(icon, color, title, sub);
+        Switch control = new Switch(this);
+        int accent = Style.accent(layout);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        control.setThumbTintList(new ColorStateList(states, new int[] {accent, 0xffb8bcc6}));
+        control.setTrackTintList(new ColorStateList(states, new int[] {(accent & 0x00ffffff) | 0x80000000, 0x6098989f}));
+        control.setChecked(on);
+        control.setContentDescription(title);
+        control.setOnCheckedChangeListener((button, value) -> change.accept(value));
+        row.addView(control);
+        row.setBackground(Style.pressable(0, 0));
+        row.setOnClickListener(v -> control.toggle());
+        add(group, row, icon != 0);
+    }
+
+    private void note(LinearLayout group, String text) {
+        TextView view = Style.text(this, text, 13, Style.MUTED, false);
+        view.setPadding(dp(16), dp(4), dp(16), dp(14));
+        group.addView(view);
+    }
+
+    /** The accent color: a row of round swatches, the chosen one ringed and checked. */
+    private void colorRow(LinearLayout group) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, 0, 0, dp(14));
+        row.addView(line(R.drawable.ic_palette, Style.PINK, "Color", "The handle, the chosen page and the panel's button."));
+        LinearLayout swatches = new LinearLayout(this);
+        swatches.setGravity(Gravity.CENTER_VERTICAL);
+        swatches.setPadding(dp(10), 0, dp(10), 0);
+        for (String[] choice : Style.ACCENTS) {
+            boolean chosen = choice[0].equalsIgnoreCase(layout.handleColor);
+            ImageView swatch = new ImageView(this);
+            GradientDrawable circle = Style.oval(Color.parseColor(choice[0]));
+            if (chosen) circle.setStroke(dp(3), Color.WHITE);
+            swatch.setBackground(circle);
+            if (chosen) {
+                swatch.setImageResource(R.drawable.ic_check);
+                swatch.setColorFilter(Style.BLACK);
+                swatch.setPadding(dp(7), dp(7), dp(7), dp(7));
+            }
+            swatch.setContentDescription(choice[1] + (chosen ? ", chosen" : ""));
+            swatch.setOnClickListener(v -> { layout.handleColor = choice[0]; save(); });
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(32), dp(32));
+            at.setMargins(dp(3), 0, dp(3), 0);
+            FrameLayout cell = new FrameLayout(this);
+            cell.addView(swatch, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+            swatches.addView(cell, new LinearLayout.LayoutParams(0, dp(36), 1));
+        }
+        row.addView(swatches);
+        add(group, row, true);
+    }
+
+    private void segmented(LinearLayout group, String title, String[] names, String[] values, String current, Consumer<String> change) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(16), dp(14));
+        row.addView(Style.text(this, title, 16, Style.INK, false));
+        LinearLayout pills = new LinearLayout(this);
+        pills.setPadding(0, dp(10), 0, 0);
+        int accent = Style.accent(layout);
+        for (int i = 0; i < names.length; i++) {
+            boolean on = values[i].equals(current);
+            TextView pill = Style.text(this, names[i], 14, on ? accent : Style.MUTED, true);
+            pill.setGravity(Gravity.CENTER);
+            GradientDrawable look = Style.shape(on ? Style.mix(accent, Color.WHITE, 0f, 0x2e) : 0, dp(18));
+            if (!on) look.setStroke(Math.max(1, dp(1)), 0x26ffffff);
+            pill.setBackground(look);
+            pill.setContentDescription(title + " " + names[i] + (on ? ", chosen" : ""));
+            final String value = values[i];
+            pill.setOnClickListener(v -> change.accept(value));
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(0, dp(36), 1);
+            if (i > 0) at.setMarginStart(dp(8));
+            pills.addView(pill, at);
+        }
+        row.addView(pills);
+        add(group, row, false);
+    }
+
+    /** A slider that updates the preview as it moves and saves when you let go. */
+    private void slider(LinearLayout group, String title, String unit, int min, int max, int value, IntConsumer change) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(10), dp(8));
+        LinearLayout top = new LinearLayout(this);
+        top.setPadding(0, 0, dp(6), 0);
+        top.addView(Style.text(this, title, 16, Style.INK, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView shown = Style.text(this, value + unit, 14, Style.MUTED, false);
+        top.addView(shown);
+        row.addView(top);
+        SeekBar bar = new SeekBar(this);
+        int accent = Style.accent(layout);
+        bar.setProgressTintList(ColorStateList.valueOf(accent));
+        bar.setThumbTintList(ColorStateList.valueOf(accent));
+        bar.setMin(min);
+        bar.setMax(max);
+        bar.setProgress(value);
+        bar.setContentDescription(title);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                shown.setText(progress + unit);
+                if (!fromUser) return;
+                change.accept(progress);
+                refreshStage();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                change.accept(seekBar.getProgress());
+                prefs.save(layout);
+            }
+        });
+        row.addView(bar);
+        add(group, row, false);
+    }
+
+    private View topBar(String title) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(6), dp(6), dp(16), dp(6));
+        ImageView back = new ImageView(this);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(Style.INK);
+        back.setScaleType(ImageView.ScaleType.CENTER);
+        back.setContentDescription("Back");
+        back.setBackground(Style.pressable(0, dp(24)));
+        back.setOnClickListener(v -> goUp());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView name = Style.text(this, title, 20, Style.INK, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setPadding(dp(6), 0, 0, 0);
+        name.setAccessibilityHeading(true);
+        bar.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return bar;
+    }
+
+    private String count(int n) { return n + (n == 1 ? " item" : " items"); }
+
+    // ---- Bottom sheets ------------------------------------------------------------------------
+
+    private LinearLayout sheetContent(String title) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        TextView heading = Style.text(this, title, 20, Style.INK, true);
+        heading.setPadding(dp(4), dp(4), dp(4), dp(12));
+        content.addView(heading);
+        return content;
+    }
+
+    /** A sheet that slides up from the bottom, with rounded top corners and a grab bar. */
+    @SuppressWarnings("deprecation")
+    private Dialog sheet(View content, boolean tall) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(8), dp(20), 0);
-        EditText search = new EditText(this);
-        search.setHint("Search");
-        search.setSingleLine(true);
+        box.setPadding(dp(20), dp(10), dp(20), dp(24));
+        GradientDrawable panel = new GradientDrawable();
+        panel.setColor(Style.SHEET);
+        float r = dp(28);
+        panel.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+        box.setBackground(panel);
+        View grab = new View(this);
+        grab.setBackground(Style.shape(Style.MUTED, dp(2)));
+        grab.setAlpha(0.45f);
+        LinearLayout.LayoutParams grabAt = new LinearLayout.LayoutParams(dp(32), dp(4));
+        grabAt.gravity = Gravity.CENTER_HORIZONTAL;
+        grabAt.bottomMargin = dp(14);
+        box.addView(grab, grabAt);
+        box.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                tall ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT, tall ? 1 : 0));
+        box.setOnApplyWindowInsetsListener((view, insets) -> {
+            int bottom = Build.VERSION.SDK_INT >= 30
+                    ? insets.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.ime()).bottom
+                    : insets.getSystemWindowInsetBottom();
+            view.setPadding(dp(20), dp(10), dp(20), dp(24) + bottom);
+            return insets;
+        });
+        dialog.setContentView(box);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            int height = tall ? Math.round(getResources().getDisplayMetrics().heightPixels * 0.86f) : ViewGroup.LayoutParams.WRAP_CONTENT;
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height);
+            window.setGravity(Gravity.BOTTOM);
+            window.setDimAmount(0.55f);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        return dialog;
+    }
+
+    private void sheetRow(LinearLayout content, int icon, int color, String label, boolean red, Dialog[] sheet, Runnable action) {
+        LinearLayout row = line(icon, color, label, null);
+        row.setPadding(dp(4), dp(8), dp(4), dp(8));
+        row.setMinimumHeight(dp(56));
+        if (red) titleOf(row).setTextColor(Style.DANGER);
+        row.setBackground(Style.pressable(0, dp(14)));
+        row.setContentDescription(label);
+        row.setOnClickListener(v -> {
+            if (sheet[0] != null) sheet[0].dismiss();
+            action.run();
+        });
+        content.addView(row);
+    }
+
+    private TextView primaryButton(String label, Runnable action) {
+        int accent = Style.accent(layout);
+        TextView button = Style.text(this, label, 16, Style.BLACK, true);
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(50));
+        button.setBackground(Style.pressable(accent, dp(25)));
+        button.setOnClickListener(v -> action.run());
+        return button;
+    }
+
+    private EditText field(String hint) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setSingleLine(true);
+        field.setTextColor(Style.INK);
+        field.setHintTextColor(Style.MUTED);
+        field.setTextSize(16);
+        field.setBackground(Style.shape(0x14ffffff, dp(16)));
+        field.setPadding(dp(16), dp(14), dp(16), dp(14));
+        return field;
+    }
+
+    private void keyboardFor(Dialog dialog, EditText field) {
+        field.requestFocus();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+    }
+
+    private void askText(String title, String initial, String hint, int max, Consumer<String> done) {
+        LinearLayout content = sheetContent(title);
+        EditText input = field(hint);
+        input.setText(initial);
+        input.setSelection(initial.length());
+        content.addView(input);
+        Dialog[] sheet = new Dialog[1];
+        LinearLayout.LayoutParams buttonAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonAt.topMargin = dp(16);
+        content.addView(primaryButton("Save", () -> {
+            String value = input.getText().toString().trim();
+            if (value.isEmpty()) return;
+            sheet[0].dismiss();
+            done.accept(shorten(value, max));
+        }), buttonAt);
+        sheet[0] = sheet(content, false);
+        keyboardFor(sheet[0], input);
+    }
+
+    /** A message with one action button (or just OK when action is null). */
+    private void confirm(String title, String message, String action, Runnable confirmed) {
+        LinearLayout content = sheetContent(title);
+        TextView text = Style.text(this, message, 15, Style.TEXT, false);
+        text.setPadding(dp(4), 0, dp(4), dp(16));
+        content.addView(text);
+        Dialog[] sheet = new Dialog[1];
+        content.addView(primaryButton(action == null ? "OK" : action, () -> {
+            sheet[0].dismiss();
+            if (confirmed != null) confirmed.run();
+        }));
+        if (action != null) {
+            TextView cancel = Style.text(this, "Cancel", 16, Style.accent(layout), true);
+            cancel.setGravity(Gravity.CENTER);
+            cancel.setMinHeight(dp(48));
+            cancel.setOnClickListener(v -> sheet[0].dismiss());
+            content.addView(cancel);
+        }
+        sheet[0] = sheet(content, false);
+    }
+
+    private void choosePage(String title, IntConsumer done) {
+        LinearLayout content = sheetContent(title);
+        Dialog[] sheet = new Dialog[1];
+        for (int i = 0; i < layout.pages.size(); i++) {
+            final int index = i;
+            sheetRow(content, R.drawable.ic_apps, Style.BLUE, layout.pages.get(i).name, false, sheet, () -> done.accept(index));
+        }
+        sheet[0] = sheet(content, false);
+    }
+
+    /** A searchable list where tapping a row picks it. */
+    private void pickOne(String title, List<String> labels, IntConsumer done) {
+        LinearLayout content = sheetContent(title);
+        EditText search = field("Search");
+        content.addView(search);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(list);
-        box.addView(search);
-        box.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
-        Set<Integer> checked = new LinkedHashSet<>(initiallyChecked);
-        AlertDialog[] dialog = new AlertDialog[1];
+        LinearLayout.LayoutParams scrollAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        scrollAt.topMargin = dp(8);
+        content.addView(scroll, scrollAt);
+        Dialog[] sheet = new Dialog[1];
         Runnable fill = () -> {
             list.removeAllViews();
             String query = search.getText().toString().trim().toLowerCase(Locale.getDefault());
             for (int i = 0; i < labels.size(); i++) {
                 if (!query.isEmpty() && !labels.get(i).toLowerCase(Locale.getDefault()).contains(query)) continue;
                 final int index = i;
-                if (multiple) {
-                    CheckBox row = new CheckBox(this);
-                    row.setText(labels.get(i));
-                    row.setMinHeight(dp(48));
-                    row.setChecked(checked.contains(i));
-                    row.setOnCheckedChangeListener((view, on) -> { if (on) checked.add(index); else checked.remove(index); });
-                    list.addView(row);
-                } else {
-                    TextView row = new TextView(this);
-                    row.setText(labels.get(i));
-                    row.setTextSize(16);
-                    row.setTextColor(Color.WHITE);
-                    row.setMinHeight(dp(48));
-                    row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                    row.setOnClickListener(view -> {
-                        if (dialog[0] != null) dialog[0].dismiss();
-                        done.done(Collections.singletonList(index));
-                    });
-                    list.addView(row);
-                }
-            }
-            if (list.getChildCount() == 0) {
-                TextView none = new TextView(this);
-                none.setText("No matches");
-                none.setPadding(0, dp(12), 0, dp(12));
-                list.addView(none);
+                TextView row = Style.text(this, labels.get(i), 16, Style.INK, false);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinHeight(dp(52));
+                row.setPadding(dp(8), 0, dp(8), 0);
+                row.setBackground(Style.pressable(0, dp(14)));
+                row.setOnClickListener(v -> { sheet[0].dismiss(); done.accept(index); });
+                list.addView(row);
             }
         };
         search.addTextChangedListener(new TextWatcher() {
@@ -1054,56 +1865,10 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(Editable text) { fill.run(); }
         });
         fill.run();
-        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(title).setView(box).setNegativeButton("Cancel", null);
-        if (multiple) builder.setPositiveButton("Save", (d, which) -> done.done(new ArrayList<>(checked)));
-        dialog[0] = builder.show();
+        sheet[0] = sheet(content, true);
     }
 
-    private void askText(String title, String initial, int max, Consumer<String> done) {
-        EditText input = new EditText(this);
-        input.setText(initial);
-        input.setSingleLine(true);
-        input.setSelection(initial.length());
-        FrameLayout wrap = new FrameLayout(this);
-        wrap.setPadding(dp(20), dp(8), dp(20), 0);
-        wrap.addView(input);
-        new AlertDialog.Builder(this).setTitle(title).setView(wrap)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    String value = input.getText().toString().trim();
-                    if (!value.isEmpty()) done.accept(shorten(value, max));
-                }).show();
-    }
-
-    private void slider(String name, String unit, int min, int max, int value, IntConsumer change) {
-        TextView label = text(name + ": " + value + unit, 15);
-        SeekBar bar = new SeekBar(this);
-        bar.setMin(min);
-        bar.setMax(max);
-        bar.setProgress(value);
-        bar.setContentDescription(name);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                label.setText(name + ": " + progress + unit);
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {
-                change.accept(seekBar.getProgress());
-                prefs.save(layout);
-            }
-        });
-        body.addView(bar);
-    }
-
-    private void toggle(String label, boolean value, Consumer<Boolean> change) {
-        Switch view = new Switch(this);
-        view.setText(label);
-        view.setTextColor(Color.WHITE);
-        view.setPadding(0, dp(12), 0, dp(12));
-        view.setChecked(value);
-        view.setOnCheckedChangeListener((button, on) -> change.accept(on));
-        body.addView(view);
-    }
+    // ---- Small helpers ------------------------------------------------------------------------
 
     private boolean tryStart(Intent intent) {
         try {
@@ -1129,29 +1894,5 @@ public final class MainActivity extends Activity {
 
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
 
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-
-    private TextView text(String value, int size) {
-        TextView view = new TextView(this);
-        view.setText(value);
-        view.setTextColor(Color.WHITE);
-        view.setTextSize(size);
-        view.setPadding(0, dp(10), 0, dp(10));
-        body.addView(view);
-        return view;
-    }
-
-    private void section(String title) {
-        TextView view = text(title, 18);
-        view.setPadding(0, dp(24), 0, dp(6));
-        view.setTypeface(null, android.graphics.Typeface.BOLD);
-    }
-
-    private void button(String label, Runnable action) {
-        Button view = new Button(this);
-        view.setText(label);
-        view.setAllCaps(false);
-        view.setOnClickListener(v -> action.run());
-        body.addView(view, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-    }
+    private int dp(int value) { return Style.dp(this, value); }
 }

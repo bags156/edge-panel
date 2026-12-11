@@ -18,23 +18,28 @@ import java.util.regex.Pattern;
 final class Layout {
     static final String LEFT = "left", RIGHT = "right", BOTH = "both";
     static final int MAX_PAGES = 10, MAX_ITEMS = 512, MAX_FOLDER_ITEMS = 60;
-    static final String DEFAULT_COLOR = "#93C5FD";
+    static final String DEFAULT_COLOR = "#A8C7FA";
+    static final String BLACK = "black", DARK = "dark";
+    /** Version 2 is the slim, Message Center style handle. Layouts saved before it get the new look once. */
+    static final int STYLE = 2;
     static final Pattern COMPONENT = Pattern.compile("[\\p{L}\\p{N}_.$]+/[\\p{L}\\p{N}_.$]+");
     private static final Pattern NUMBER = Pattern.compile("[0-9+*#(),;. \\-]{1,64}");
     private static final Pattern COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
 
     String edge = RIGHT;
+    /** The accent: the handle, the chosen tab and the panel's button. */
     String handleColor = DEFAULT_COLOR;
-    int handleOpacity = 100;   // percent
-    int handleWidth = 14;      // dp
-    int handleHeight = 112;    // dp
+    int handleOpacity = 80;    // percent
+    int handleWidth = 5;       // dp, the bar's thickness
+    int handleHeight = 64;     // dp, the bar's length
     int handlePosition = 50;   // percent of the screen height, measured to the handle's middle
     boolean hideInFullscreen;
     boolean hideWithKeyboard;
     boolean haptics = true;
     int columns = 3;
-    int iconSize = 56;         // dp
+    int iconSize = 52;         // dp
     boolean labels = true;
+    String background = BLACK;
     boolean autoStart = true;
     final List<Page> pages = new ArrayList<>();
 
@@ -207,7 +212,8 @@ final class Layout {
                 .put("width", handleWidth).put("height", handleHeight).put("position", handlePosition)
                 .put("hideInFullscreen", hideInFullscreen).put("hideWithKeyboard", hideWithKeyboard)
                 .put("haptics", haptics);
-        JSONObject panel = new JSONObject().put("columns", columns).put("iconSize", iconSize).put("labels", labels);
+        JSONObject panel = new JSONObject().put("columns", columns).put("iconSize", iconSize).put("labels", labels)
+                .put("background", background);
         JSONArray pageArray = new JSONArray();
         for (Page page : pages) {
             JSONArray items = new JSONArray();
@@ -217,7 +223,7 @@ final class Layout {
             }
             pageArray.put(new JSONObject().put("name", page.name).put("items", items));
         }
-        return new JSONObject().put("edge", edge).put("autoStart", autoStart)
+        return new JSONObject().put("style", STYLE).put("edge", edge).put("autoStart", autoStart)
                 .put("handle", handle).put("panel", panel).put("pages", pageArray);
     }
 
@@ -232,9 +238,9 @@ final class Layout {
             JSONObject handle = object(json, "handle");
             layout.handleColor = handle.has("color") ? text(handle, "color", 7) : DEFAULT_COLOR;
             if (!COLOR.matcher(layout.handleColor).matches()) throw invalid("handle color");
-            layout.handleOpacity = number(handle, "opacity", 0, 100, 100);
-            layout.handleWidth = number(handle, "width", 4, 40, 14);
-            layout.handleHeight = number(handle, "height", 40, 320, 112);
+            layout.handleOpacity = number(handle, "opacity", 0, 100, 80);
+            layout.handleWidth = number(handle, "width", 3, 40, 5);
+            layout.handleHeight = number(handle, "height", 32, 320, 64);
             layout.handlePosition = number(handle, "position", 5, 95, 50);
             layout.hideInFullscreen = flag(handle, "hideInFullscreen", false);
             layout.hideWithKeyboard = flag(handle, "hideWithKeyboard", false);
@@ -243,8 +249,17 @@ final class Layout {
         if (json.has("panel")) {
             JSONObject panel = object(json, "panel");
             layout.columns = number(panel, "columns", 1, 5, 3);
-            layout.iconSize = number(panel, "iconSize", 32, 72, 56);
+            layout.iconSize = number(panel, "iconSize", 32, 72, 52);
             layout.labels = flag(panel, "labels", true);
+            layout.background = panel.has("background") ? text(panel, "background", 10) : BLACK;
+            if (!BLACK.equals(layout.background) && !DARK.equals(layout.background)) throw invalid("panel background");
+        }
+        if (number(json, "style", 1, 99, 1) < STYLE) {
+            // Saved by 0.4.0: anything still at that version's defaults moves to the new, slimmer look.
+            if (layout.handleWidth == 14 && layout.handleHeight == 112) { layout.handleWidth = 5; layout.handleHeight = 64; }
+            if ("#93C5FD".equalsIgnoreCase(layout.handleColor)) layout.handleColor = DEFAULT_COLOR;
+            if (layout.handleOpacity == 100) layout.handleOpacity = 80;
+            if (layout.iconSize == 56) layout.iconSize = 52;
         }
         JSONArray pageArray = json.getJSONArray("pages");
         if (pageArray.length() > MAX_PAGES) throw invalid("number of pages");
