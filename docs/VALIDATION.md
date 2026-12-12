@@ -228,3 +228,15 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   the new page slides in from that side. Off in folders, the A to Z list and with the brightness slider open.
 - Emulator: `10e-swiped-left` and `10f-swiped-right`, with UI dumps `10e-ui.txt` and `10f-ui.txt` showing which tab is
   "showing".
+
+## Swipe menu removed — version 0.10.0
+
+- Will asked for a plain swipe-out to Apps, with the other pages a tab or a sideways swipe away. Removed `SwipeMenu`,
+  `SwipeMath` and `SwipeMathTest`, the Swipe menu settings group and its choice sheets, `Layout.Choice`, its slots,
+  `menuChoices` and `repairMenu`, and the All apps (A to Z) view that only a menu choice could open.
+- A tap or swipe on the handle opens the panel at the first page. If the panel opened and Android then takes the rest
+  of the swipe for Back (a cancel), that Back is skipped, as the menu did before.
+- Saved layouts: still style 4. A `menu` object saved by 0.6 to 0.9 is ignored on load and dropped on the next save;
+  `aSavedSwipeMenuIsLeftBehind` covers it. Style 3 and older layouts still gain Widgets and Contacts pages once.
+- Emulator: `14-angled-swipe` (opens at Apps after the panel was left on Widgets, with `14-ui.txt`), plus the sideways
+  page checks and `23-panel-widgets` reached by swiping.

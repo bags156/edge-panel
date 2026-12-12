@@ -24,6 +24,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -49,7 +50,7 @@ final class PanelView {
     /** Which page and folder are showing, whether it's every app A to Z, and whether the brightness slider is open. */
     static final class State {
         int page, folder = -1;
-        boolean allApps, brightness;
+        boolean brightness;
         /** Which side the next page slides in from: 1 the right, -1 the left, 0 no slide. */
         int slide;
     }
@@ -68,7 +69,7 @@ final class PanelView {
     /** Wider on a page with widgets: most are laid out for about 320 dp or more. */
     static int cardWidth(Context c, Layout layout, State state, int screenWidth) {
         int width = cardWidth(c, layout, screenWidth);
-        if (state.allApps || state.folder >= 0 || state.page >= layout.pages.size()) return width;
+        if (state.folder >= 0 || state.page >= layout.pages.size()) return width;
         for (Layout.Item item : layout.pages.get(state.page).items) {
             if (Layout.Item.WIDGET.equals(item.type)) {
                 return Math.max(width, Math.min(Style.dp(c, 360), screenWidth - Style.dp(c, 28)));
@@ -96,17 +97,12 @@ final class PanelView {
         Layout.Item folder = state.folder >= 0 && state.folder < page.items.size()
                 && Layout.Item.FOLDER.equals(page.items.get(state.folder).type) ? page.items.get(state.folder) : null;
         if (folder == null) state.folder = -1;
-        if (state.allApps) state.folder = -1;
 
         // Header: a back arrow in a folder, the title or the page tabs, then edit and close.
         LinearLayout top = new LinearLayout(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setMinimumHeight(dp(c, 44));
-        if (state.allApps) {
-            TextView title = title(c, "All apps");
-            title.setPadding(dp(c, 14), 0, 0, 0);
-            top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        } else if (folder != null) {
+        if (folder != null) {
             top.addView(control(c, R.drawable.ic_back, "Back to " + page.name, () -> host.openFolder(-1)),
                     new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
             top.addView(title(c, folder.label), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -150,10 +146,6 @@ final class PanelView {
         }
 
         List<Layout.Item> items = folder != null ? folder.items : page.items;
-        if (state.allApps) {
-            items = new ArrayList<>();
-            for (AppCatalog.Entry entry : AppCatalog.load(c)) items.add(Layout.Item.app(entry.component));
-        }
         int cell = cellWidth(c, layout, screenWidth);
         int wide = cardWidth(c, layout, state, screenWidth) - dp(c, 12);
         GridLayout grid = new GridLayout(c);
@@ -192,9 +184,9 @@ final class PanelView {
             body = scroll;
         }
 
-        // Swipe sideways across a page to turn to the next one or back; not in a folder, every app
-        // A to Z, or with the brightness slider open (that slider is swiped sideways itself).
-        if (folder == null && !state.allApps && !state.brightness && layout.pages.size() > 1) {
+        // Swipe sideways across a page to turn to the next one or back; not in a folder, or with the
+        // brightness slider open (that slider is swiped sideways itself).
+        if (folder == null && !state.brightness && layout.pages.size() > 1) {
             final int at = state.page;
             Runnable previous = at > 0 ? () -> { state.slide = -1; host.showPage(at - 1); } : null;
             Runnable next = at < layout.pages.size() - 1 ? () -> { state.slide = 1; host.showPage(at + 1); } : null;
@@ -391,6 +383,19 @@ final class PanelView {
         }
         Drawable.ConstantState state = icon.getConstantState();
         return state != null ? state.newDrawable(c.getResources()) : icon;
+    }
+
+    /** A line symbol for a page, by what it's likely to hold: widgets, people or apps. */
+    static int pageSymbol(Layout.Page page) {
+        int widgets = 0, contacts = 0;
+        for (Layout.Item item : page.items) {
+            if (Layout.Item.WIDGET.equals(item.type)) widgets++;
+            if (Layout.Item.CONTACT.equals(item.type)) contacts++;
+        }
+        String name = page.name.toLowerCase(Locale.ROOT);
+        if (widgets > page.items.size() / 2 || name.contains("widget")) return R.drawable.ic_widget;
+        if (contacts > page.items.size() / 2 || name.contains("contact") || name.contains("people")) return R.drawable.ic_person;
+        return R.drawable.ic_apps;
     }
 
     private static int dp(Context c, float value) { return Style.dp(c, value); }
