@@ -248,7 +248,7 @@ public final class MainActivity extends Activity {
                 () -> turnOn(true));
 
         label("Preview");
-        body.addView(previewStage(0, 300), stageParams());
+        body.addView(previewStage(0, 340), stageParams());
 
         LinearLayout pages = group("Your panel");
         for (int i = 0; i < layout.pages.size(); i++) {
@@ -514,16 +514,15 @@ public final class MainActivity extends Activity {
 
     // ---- Live preview -------------------------------------------------------------------------
 
-    /** A small stage showing the panel and handle exactly as they'll look, updated as you change things. */
+    /**
+     * The panel and handle as they'll look, updated as you change things: at their real size where
+     * they fit, side by side in the middle, with a tall panel fading out past {@code heightDp}.
+     */
     private View previewStage(int page, int heightDp) {
         stage = new FrameLayout(this);
         stagePage = page;
         stageState.page = page;
         stageState.folder = -1;
-        // A faint outline for the screen; the panel's own outline shows it against the black.
-        stage.setBackground(Style.outlined(this, dp(24), 0x1fffffff));
-        stage.setClipToOutline(true);
-        stage.setMinimumHeight(dp(heightDp));
         stage.setTag(heightDp);
         stage.setContentDescription("Preview of your panel");
         stage.post(this::refreshStage);
@@ -531,7 +530,8 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams stageParams() {
-        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        // Starts at its tallest so nothing jumps; refreshStage then fits it to the panel.
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp((Integer) stage.getTag()));
         at.setMargins(screen == LOOK ? dp(16) : 0, dp(6), screen == LOOK ? dp(16) : 0, dp(6));
         return at;
     }
@@ -539,10 +539,9 @@ public final class MainActivity extends Activity {
     private void refreshStage() {
         if (stage == null || stage.getWidth() == 0) return;
         stage.removeAllViews();
-        int width = stage.getWidth(), height = dp((Integer) stage.getTag());
+        int width = stage.getWidth(), most = dp((Integer) stage.getTag());
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
-        boolean right = !Layout.LEFT.equals(layout.edge);
         String preview = "This is a preview. Tap Show the panel to try it.";
         PanelView.Host host = new PanelView.Host() {
             @Override public void activate(Layout.Item item, int index, boolean alternate) {
@@ -561,31 +560,45 @@ public final class MainActivity extends Activity {
         int cardWidth = PanelView.cardWidth(this, layout, stageState, screenWidth);
         card.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int cardHeight = card.getMeasuredHeight();
-        float scale = Math.min(1f, Math.min((height - dp(24)) / (float) cardHeight, (width * 0.82f) / cardWidth));
-        int handleCenter = Math.round(height * layout.handlePosition / 100f);
-        int top = Math.max(dp(12), Math.min(handleCenter - Math.round(cardHeight * scale / 2), height - dp(12) - Math.round(cardHeight * scale)));
-        FrameLayout.LayoutParams cardAt = new FrameLayout.LayoutParams(cardWidth, cardHeight, Gravity.TOP | (right ? Gravity.END : Gravity.START));
-        cardAt.topMargin = top;
-        cardAt.setMarginEnd(right ? dp(16) : 0);
-        cardAt.setMarginStart(right ? 0 : dp(16));
-        card.setPivotX(right ? cardWidth : 0);
+
+        // The panel with its handle beside it (both sides for "Both"), centred, at real size
+        // unless that's wider than the screen allows.
+        boolean onRight = !Layout.LEFT.equals(layout.edge), onLeft = !Layout.RIGHT.equals(layout.edge);
+        int beside = dp(18), handles = (onRight ? 1 : 0) + (onLeft ? 1 : 0);
+        float scale = Math.min(1f, (width - dp(16) - handles * beside) / (float) cardWidth);
+        int shownWidth = Math.round(cardWidth * scale), shownHeight = Math.round(cardHeight * scale);
+        int height = Math.min(most, shownHeight);
+        ViewGroup.LayoutParams size = stage.getLayoutParams();
+        if (size != null && size.height != height) {
+            size.height = height;
+            stage.setLayoutParams(size);
+        }
+        int left = (width - shownWidth - handles * beside) / 2 + (onLeft ? beside : 0);
+        FrameLayout.LayoutParams cardAt = new FrameLayout.LayoutParams(cardWidth, cardHeight, Gravity.TOP | Gravity.START);
+        cardAt.leftMargin = left;
+        card.setPivotX(0);
         card.setPivotY(0);
         card.setScaleX(scale);
         card.setScaleY(scale);
         stage.addView(card, cardAt);
-        // The handles, at the same scale, where they sit on the screen.
-        for (boolean onRight : new boolean[] {true, false}) {
-            if (onRight && Layout.LEFT.equals(layout.edge) || !onRight && Layout.RIGHT.equals(layout.edge)) continue;
-            View bar = PanelView.bar(this, layout, onRight);
-            int barWidth = Math.max(dp(2), Math.round(dp(layout.handleWidth) * scale)), barHeight = Math.round(dp(layout.handleHeight) * scale);
-            FrameLayout.LayoutParams barAt = new FrameLayout.LayoutParams(barWidth, barHeight, Gravity.TOP | (onRight ? Gravity.END : Gravity.START));
+        // The handles, at the same scale, higher or lower as they're set.
+        int handleCenter = Math.round(height * layout.handlePosition / 100f);
+        for (boolean side : new boolean[] {true, false}) {
+            if (side ? !onRight : !onLeft) continue;
+            View bar = PanelView.bar(this, layout, side);
+            int barWidth = Math.max(dp(2), Math.round(dp(layout.handleWidth) * scale));
+            int barHeight = Math.min(height, Math.round(dp(layout.handleHeight) * scale));
+            FrameLayout.LayoutParams barAt = new FrameLayout.LayoutParams(barWidth, barHeight, Gravity.TOP | Gravity.START);
             barAt.topMargin = Math.max(0, Math.min(height - barHeight, handleCenter - barHeight / 2));
-            barAt.setMarginEnd(onRight ? dp(3) : 0);
-            barAt.setMarginStart(onRight ? 0 : dp(3));
+            barAt.leftMargin = side ? left + shownWidth + beside - barWidth - dp(4) : left - beside + dp(4);
             stage.addView(bar, barAt);
         }
-        // Keeps the stage at its height even when the scaled card leaves room below it.
-        stage.addView(new View(this), new FrameLayout.LayoutParams(1, height));
+        if (shownHeight > height) {
+            // Too tall to show whole: the rest fades into the page.
+            View fade = new View(this);
+            fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, Style.BLACK}));
+            stage.addView(fade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM));
+        }
     }
 
     // ---- Items --------------------------------------------------------------------------------
