@@ -137,55 +137,13 @@ shoot 10f-swiped-right 2
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10f-ui.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
-# The swipe menu: swipe in, hold, drag to a bubble, let go. Bubbles sit 112 dp from where the swipe
-# began; up and down are 55 degrees off straight in.
-D=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
-dp() { echo $(( $1 * D / 160 )); }
-gesture() { # name, x, y of the end point, then whether to shoot while holding
-  adb shell input motionevent DOWN $((W - 8)) $((H / 2))
-  adb shell input motionevent MOVE $((W - $(dp 24))) $((H / 2))
-  adb shell input motionevent MOVE $(( (W - $(dp 24) + $2) / 2 )) $(( (H / 2 + $3) / 2 ))
-  adb shell input motionevent MOVE $2 $3
-  sleep 1
-  if [ "$4" = hold ]; then shoot "$1-holding" 0; fi
-  adb shell input motionevent UP $2 $3
-  shoot "$1" 2
-  adb shell input keyevent KEYCODE_HOME; sleep 2
-}
-gesture 14-menu-up $((W - $(dp 64))) $((H / 2 - $(dp 92))) hold
-gesture 15-menu-down $((W - $(dp 64))) $((H / 2 + $(dp 92))) hold
-gesture 16-menu-straight $((W - $(dp 112))) $((H / 2)) no
-# Quick flicks aimed up-and-in and down-and-in, without going straight out first.
-adb shell input swipe $((W - 6)) $((H / 2)) $((W - $(dp 60))) $((H / 2 - $(dp 70))) 90
-shoot 16b-flick-up 2
-adb shell input keyevent KEYCODE_HOME; sleep 2
-adb shell input swipe $((W - 6)) $((H / 2)) $((W - $(dp 60))) $((H / 2 + $(dp 70))) 90
-shoot 16c-flick-down 2
-adb shell input keyevent KEYCODE_HOME; sleep 2
-# A short recording of the menu moving: in, up to Widgets, down to Contacts, let go.
-adb shell screenrecord --time-limit 7 --bit-rate 6000000 /sdcard/menu.mp4 &
-RECORDING=$!
-sleep 1
-adb shell input motionevent DOWN $((W - 8)) $((H / 2))
-for step in 16 32 48 64; do adb shell input motionevent MOVE $((W - $(dp $step))) $((H / 2)); done
-sleep 0.6
-for step in 20 40 60 80 100; do adb shell input motionevent MOVE $((W - $(dp 56))) $((H / 2 - $(dp $step))); done
-sleep 0.8
-for step in 60 20 -20 -60 -100; do adb shell input motionevent MOVE $((W - $(dp 56))) $((H / 2 - $(dp $step))); done
-sleep 0.8
-adb shell input motionevent UP $((W - $(dp 56))) $((H / 2 + $(dp 100)))
-wait $RECORDING || true
-adb pull /sdcard/menu.mp4 "$OUT/menu.mp4" || true
-adb shell input keyevent KEYCODE_HOME; sleep 2
-# Out to a bubble and back to the edge: nothing opens.
-adb shell input motionevent DOWN $((W - 8)) $((H / 2))
-adb shell input motionevent MOVE $((W - $(dp 40))) $((H / 2))
-adb shell input motionevent MOVE $((W - $(dp 110))) $((H / 2))
-sleep 1
-adb shell input motionevent MOVE $((W - $(dp 12))) $((H / 2))
-adb shell input motionevent UP $((W - $(dp 12))) $((H / 2))
-shoot 17-menu-cancelled 2
-adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-after-cancel.txt" || true
+# A swipe in at an angle opens the panel too, and always at Apps, even when it was last left on Widgets.
+adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+adb shell input swipe $((W * 75 / 100)) $((H * 45 / 100)) $((W * 40 / 100)) $((H * 45 / 100)) 200; sleep 1
+adb shell input tap $((W / 5)) $((H / 4)); sleep 2
+adb shell input swipe $((W - 6)) $((H / 2)) $((W - 200)) $((H / 2 - 160)) 120
+shoot 14-angled-swipe 2
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/14-ui.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # The Widgets page: the picker with previews, adding Calendar schedule, and the panel showing it.
@@ -198,15 +156,10 @@ tap_text "Create"; sleep 3
 shoot 22-widget-added 1
 launch -a dev.bags156.edgepanel.SHOW_PANEL; sleep 3   # force-stop above stopped the handle; this starts it again
 adb shell input keyevent KEYCODE_HOME; sleep 2
-gesture 23-panel-widgets $((W - $(dp 64))) $((H / 2 - $(dp 92))) no
-
-# Settings: the swipe menu's section and the sheet for choosing what Up opens.
-adb shell am force-stop "$PKG"; launch; sleep 3
-scroll_down; sleep 1; scroll_down; sleep 1
-shoot 18-settings-swipe-menu 1
-tap_text "Up"
-shoot 19-choose-up 2
-adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+adb shell input swipe $((W * 75 / 100)) $((H * 45 / 100)) $((W * 40 / 100)) $((H * 45 / 100)) 200
+shoot 23-panel-widgets 3
+adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # The preview's Tools page and a folder, in the new color.
 adb shell am force-stop "$PKG"; launch; sleep 3
