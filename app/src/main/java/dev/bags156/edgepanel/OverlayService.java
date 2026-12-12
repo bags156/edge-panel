@@ -91,11 +91,13 @@ public final class OverlayService extends Service implements PanelView.Host {
 
     static boolean hidden() { return SystemClock.uptimeMillis() < hiddenUntil; }
 
-    private final Runnable reshow = () -> {
+    private final Runnable reshow = this::reshowHandles;
+
+    private void reshowHandles() {
         hiddenUntil = 0;
         if (running && handles.isEmpty()) showHandles();
         refreshNotification();
-    };
+    }
     private static final String CHANNEL = "edge_panel", ALERTS = "edge_panel_alerts", TAG = "EdgePanel";
     private static final int RUNNING_NOTE = 1, STOPPED_NOTE = 2;
 
