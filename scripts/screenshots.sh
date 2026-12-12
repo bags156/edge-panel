@@ -175,6 +175,27 @@ adb shell cmd statusbar click-tile "$PKG/.HandleTile"; sleep 2
 adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-shown-again.txt" || true
 adb shell dumpsys notification --noredact | grep -E "android.text=|actions=" | grep -i -A1 "handle" | head -6 > "$OUT/notification.txt" || true
 
+# Hide in chosen apps: with Accessibility on and Chrome chosen, the handle steps aside while Chrome is in
+# front (its input window is NOT_VISIBLE, so it can't count as covering Chrome) and is back at home.
+adb shell settings put secure enabled_accessibility_services "$PKG/.PanelAccessibility"
+adb shell settings put secure accessibility_enabled 1; sleep 3
+launch; sleep 3
+for _ in 1 2 3 4 5 6 7 8; do
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml | grep -q 'text="Hide in these apps"' && break
+  scroll_down; sleep 1
+done
+tap_text "Hide in these apps"; sleep 2
+tap_text "Chrome"; sleep 1
+tap_text "Save"; sleep 2
+shoot 26-hide-in-apps 1
+adb shell monkey -p com.android.chrome -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 5
+shoot 26b-in-chrome 0
+adb shell dumpsys input | grep -A6 "name='Edge Panel handle'" | grep -o "inputConfig=[A-Z_|]*\|name='[^']*'" > "$OUT/input-in-chrome.txt" || true
+adb shell input keyevent KEYCODE_HOME; sleep 3
+adb shell dumpsys input | grep -A6 "name='Edge Panel handle'" | grep -o "inputConfig=[A-Z_|]*\|name='[^']*'" > "$OUT/input-at-home.txt" || true
+adb shell dumpsys input | grep -B2 -A8 "Edge Panel handle" | head -40 > "$OUT/input-raw.txt" || true
+
 # The preview's Tools page and a folder, in the new color.
 adb shell am force-stop "$PKG"; launch; sleep 3
 tap_text "Tools"

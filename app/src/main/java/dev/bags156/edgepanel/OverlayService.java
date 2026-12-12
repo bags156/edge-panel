@@ -91,6 +91,20 @@ public final class OverlayService extends Service implements PanelView.Host {
 
     static boolean hidden() { return SystemClock.uptimeMillis() < hiddenUntil; }
 
+    private static volatile OverlayService instance;
+    /** The app in front, as the accessibility service last heard (package), or null if unknown. */
+    private String front;
+
+    /** Called with the app that has come to the front, so the handle can step aside in chosen apps. */
+    static void inFront(String app) {
+        OverlayService service = instance;
+        if (service != null) service.main.post(() -> {
+            if (java.util.Objects.equals(service.front, app)) return;
+            service.front = app;
+            service.updateHandles();
+        });
+    }
+
     private final Runnable reshow = this::reshowHandles;
 
     private void reshowHandles() {
@@ -145,6 +159,7 @@ public final class OverlayService extends Service implements PanelView.Host {
     @SuppressWarnings("deprecation")
     @Override public void onCreate() {
         super.onCreate();
+        instance = this;
         windows = getSystemService(WindowManager.class);
         prefs = new PanelPreferences(this);
         layout = prefs.layout();
@@ -291,6 +306,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         closePanel();
         removeHandles();
         showHandles();
+        PanelAccessibility.refresh(layout);
     }
 
     private void showHandles() {
@@ -437,7 +453,8 @@ public final class OverlayService extends Service implements PanelView.Host {
     }
 
     private void updateHandles() {
-        boolean hidden = panel != null || (layout.hideInFullscreen && fullscreen) || (layout.hideWithKeyboard && keyboard);
+        boolean hidden = panel != null || (layout.hideInFullscreen && fullscreen) || (layout.hideWithKeyboard && keyboard)
+                || layout.hidesIn(front);
         for (HandleView handle : handles) handle.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
     }
 
@@ -1095,6 +1112,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         running = false;
         foreground = false;
         hiddenUntil = 0;
+        instance = null;
         super.onDestroy();
     }
 

@@ -105,6 +105,26 @@ public class LayoutTest {
         assertEquals(moved.toJson(true).toString(), again.toJson(true).toString());
     }
 
+    @Test public void appsToHideInAreSavedAndMatchedByPackage() throws Exception {
+        Layout layout = Layout.starter();
+        layout.hideIn.add("com.brave.browser/com.google.android.apps.chrome.Main");
+        Layout loaded = Layout.fromJson(layout.toJson(true), true);
+        assertEquals(layout.hideIn, loaded.hideIn);
+        assertTrue(loaded.hidesIn("com.brave.browser"));
+        assertFalse(loaded.hidesIn("com.brave"));
+        assertFalse(loaded.hidesIn(null));
+        // Layouts saved before 0.12 have no list: nothing is hidden in.
+        JSONObject older = layout.toJson(true);
+        older.getJSONObject("handle").remove("hideIn");
+        assertTrue(Layout.fromJson(older, true).hideIn.isEmpty());
+        JSONObject bad = layout.toJson(true);
+        bad.getJSONObject("handle").put("hideIn", new org.json.JSONArray().put("not an app"));
+        try {
+            Layout.fromJson(bad, true);
+            fail("a bad entry should be refused");
+        } catch (IllegalArgumentException expected) { }
+    }
+
     @Test public void aSavedSwipeMenuIsLeftBehind() throws Exception {
         // As 0.6 to 0.9 saved it: the pages and look load as they were, and the menu is gone once saved.
         JSONObject json = Layout.starter().toJson(true);

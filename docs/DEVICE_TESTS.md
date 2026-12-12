@@ -26,6 +26,8 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Tap a widget's own button (play, a checkbox) | The widget updates and the panel stays open |
 | In Brave or Chrome, a site asks for a permission and says to close overlays; tap the Edge Panel tile, then Try again | The handle disappears and the prompt works (if no other app's overlay is showing) |
 | Wait a minute after hiding | The handle comes back; the notification says so |
+| Choose Brave in Hide in these apps (Accessibility on), open Brave | The handle disappears; a site's permission prompt works if no other overlay shows |
+| Pull down the notification shade in Brave, then go home | Still hidden in the shade; back on the home screen |
 | Open an app from the panel | Correct app opens; panel closes |
 | Uninstall one pinned app | Other pins still work; missing pin can be removed in Settings |
 | Rotate while handle/panel is visible | Overlay stays usable and fits the new orientation |
