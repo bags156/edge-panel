@@ -22,20 +22,20 @@ shoot() {
 
 scroll_down() { adb shell input swipe 540 1900 540 700 600; }
 
-# Taps the centre of the first on-screen element whose text contains $1.
+# Taps the centre of the first on-screen element whose text contains $1, ignoring case (buttons are in capitals).
 tap_text() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   adb shell cat /sdcard/ui.xml > ui.xml
   local point
   point=$(python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
-needle = sys.argv[1]
+needle = sys.argv[1].lower()
 try:
     nodes = list(ET.parse("ui.xml").iter("node"))
 except ET.ParseError:
     nodes = []
-exact = [n for n in nodes if needle == (n.get("text") or "") or needle == (n.get("content-desc") or "")]
-partial = [n for n in nodes if needle in (n.get("text") or "")]
+exact = [n for n in nodes if needle == (n.get("text") or "").lower() or needle == (n.get("content-desc") or "").lower()]
+partial = [n for n in nodes if needle in (n.get("text") or "").lower()]
 for node in (exact or partial)[:1]:
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     print((x1 + x2) // 2, (y1 + y2) // 2)
