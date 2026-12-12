@@ -253,3 +253,15 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   older Android closes after any widget tap). `setInteractionHandler` would have been cleaner, but it isn't in the
   public SDK. Emulator: `23b-widget-tapped` and `windows-after-widget-tap.txt` (no "Edge Panel"
   panel window after tapping the Calendar widget's month heading).
+
+## Hide for a minute — version 0.11.0
+
+- Why: Android marks a touch as obscured when any visible window from another app is on screen and isn't fully
+  transparent and untouchable. Chrome-based browsers then refuse permission prompts ("This site can't ask for your
+  permission"). The handle is visible and touchable, so it counts. The 1 px probe is transparent and untouchable, so it doesn't.
+- `OverlayService.HIDE` removes the handle windows (and the probe) for 60 s; `SHOW`, opening the panel from settings,
+  or the minute ending puts them back. `showHandles` stays quiet while hidden, so a rebuild doesn't bring them back early.
+- Entry points: a Quick Settings tile (`HandleTile`; settings row "Hide for a minute" asks Android 13+ to add it) and a
+  "Hide for a minute" / "Show now" action on the running notification.
+- Emulator: `cmd statusbar click-tile` twice; `windows-hidden.txt` has no Edge Panel windows, `windows-shown-again.txt`
+  has the handle.
