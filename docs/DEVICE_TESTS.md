@@ -21,7 +21,9 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Swipe left, then right, across the panel | Moves to Widgets, then back to Apps; a tick on each turn |
 | Leave the panel on Widgets, close it, swipe in again | Opens at Apps |
 | On the Widgets page, tap Calendar and choose Use its widget instead | Calendar's widgets with previews; the chosen one replaces the Calendar icon |
-| Tap handle, tap Close, tap outside | Opens and dismisses predictably |
+| Tap handle, then tap outside; tap handle, then Back | Opens and dismisses predictably |
+| Tap a widget's heading or an event in it | Its app opens and the panel closes |
+| Tap a widget's own button (play, a checkbox) | The widget updates and the panel stays open |
 | Open an app from the panel | Correct app opens; panel closes |
 | Uninstall one pinned app | Other pins still work; missing pin can be removed in Settings |
 | Rotate while handle/panel is visible | Overlay stays usable and fits the new orientation |

@@ -3,7 +3,12 @@ package dev.bags156.edgepanel;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -35,7 +40,6 @@ final class PanelView {
     /** What the card's taps do, and live details only the running panel knows. */
     interface Host {
         void activate(Layout.Item item, int index, boolean alternate);
-        void close();
         void edit();
         void showPage(int page);
         /** Opens a folder by its index on the page, or goes back to the page with -1. */
@@ -98,10 +102,12 @@ final class PanelView {
                 && Layout.Item.FOLDER.equals(page.items.get(state.folder).type) ? page.items.get(state.folder) : null;
         if (folder == null) state.folder = -1;
 
-        // Header: a back arrow in a folder, the title or the page tabs, then edit and close.
+        // Header: a back arrow in a folder, the title or the page tabs, then a small pencil. Tapping
+        // outside the panel or Back closes it.
         LinearLayout top = new LinearLayout(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setMinimumHeight(dp(c, 44));
+        top.setPadding(0, 0, 0, dp(c, 4));
         if (folder != null) {
             top.addView(control(c, R.drawable.ic_back, "Back to " + page.name, () -> host.openFolder(-1)),
                     new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
@@ -109,7 +115,7 @@ final class PanelView {
         } else if (layout.pages.size() > 1) {
             // The tabs get what's left of the header. If they don't fit they tighten up, and if
             // there are still too many, the ones past the edge fade out rather than being cut off.
-            int room = cardWidth(c, layout, state, screenWidth) - dp(c, 12) - 2 * dp(c, CONTROL_WIDTH_DP);
+            int room = cardWidth(c, layout, state, screenWidth) - dp(c, 12) - dp(c, CONTROL_WIDTH_DP);
             LinearLayout tabs = tabRow(c, layout, state, host, accent, false);
             if (widthOf(tabs) > room) tabs = tabRow(c, layout, state, host, accent, true);
             HorizontalScrollView scroll = new HorizontalScrollView(c);
@@ -129,16 +135,12 @@ final class PanelView {
             title.setPadding(dp(c, 14), 0, 0, 0);
             top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
-        top.addView(control(c, R.drawable.ic_edit, "Edit panel", host::edit),
-                new LinearLayout.LayoutParams(dp(c, CONTROL_WIDTH_DP), dp(c, 44)));
-        top.addView(control(c, R.drawable.ic_close, "Close panel", host::close),
-                new LinearLayout.LayoutParams(dp(c, CONTROL_WIDTH_DP), dp(c, 44)));
+        ImageView pencil = control(c, R.drawable.ic_edit, "Edit panel", host::edit);
+        int inset = dp(c, (CONTROL_WIDTH_DP - 19) / 2f);
+        pencil.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        pencil.setPadding(inset, 0, inset, 0); // a 19 dp pencil in a finger-sized target
+        top.addView(pencil, new LinearLayout.LayoutParams(dp(c, CONTROL_WIDTH_DP), dp(c, 44)));
         card.addView(top);
-        View rule = new View(c);
-        rule.setBackgroundColor(Style.RULE);
-        LinearLayout.LayoutParams ruleAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(c, 1) / 2));
-        ruleAt.setMargins(dp(c, 14), dp(c, 2), dp(c, 14), dp(c, 4));
-        card.addView(rule, ruleAt);
 
         if (state.brightness) {
             View slider = host.brightness();
@@ -227,20 +229,20 @@ final class PanelView {
     }
 
     private static TextView title(Context c, String text) {
-        TextView title = Style.caps(c, text, 12, Style.INK);
+        TextView title = Style.text(c, text, 14, Style.INK, true);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Style.heading(title);
         return title;
     }
 
-    /** The header's pencil and close buttons are this wide, in dp. */
-    private static final int CONTROL_WIDTH_DP = 38;
+    /** The header's pencil is this wide, in dp. */
+    private static final int CONTROL_WIDTH_DP = 40;
 
     /** The page tabs in a row, or tighter ({@code compact}) when they wouldn't fit. */
     private static LinearLayout tabRow(Context c, Layout layout, State state, Host host, int accent, boolean compact) {
         LinearLayout tabs = new LinearLayout(c);
-        tabs.setPadding(dp(c, compact ? 4 : 6), 0, dp(c, 2), 0);
+        tabs.setPadding(dp(c, compact ? 6 : 8), 0, dp(c, 2), 0);
         for (int i = 0; i < layout.pages.size(); i++) {
             final int index = i;
             TextView tab = tab(c, layout.pages.get(i).name, i == state.page, accent, compact);
@@ -248,9 +250,7 @@ final class PanelView {
                 state.slide = Integer.compare(index, state.page);
                 host.showPage(index);
             });
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 32));
-            if (i > 0) at.setMarginStart(dp(c, compact ? 0 : 2));
-            tabs.addView(tab, at);
+            tabs.addView(tab, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 40)));
         }
         return tabs;
     }
@@ -261,22 +261,48 @@ final class PanelView {
         return view.getMeasuredWidth();
     }
 
-    /** A page tab: a small capital word; the showing one in the accent, outlined. */
+    /**
+     * A page tab: the page's name, in white with a short accent line under it for the page that's
+     * showing and in gray for the others, all the same weight so nothing shifts when it changes.
+     */
     private static TextView tab(Context c, String name, boolean on, int accent, boolean compact) {
-        TextView tab = Style.caps(c, name, compact ? 10 : 11, on ? accent : Style.MUTED);
-        tab.setLetterSpacing(compact ? 0.06f : 0.12f);
+        TextView tab = Style.text(c, name, compact ? 12.5f : 14, on ? Style.INK : Style.MUTED, true);
+        int side = dp(c, compact ? 6 : 8);
         tab.setGravity(Gravity.CENTER);
-        tab.setPadding(dp(c, compact ? 6 : 8), 0, dp(c, compact ? 6 : 8), 0);
+        tab.setPadding(side, 0, side, 0);
         tab.setSingleLine(true);
-        GradientDrawable look = Style.shape(0, dp(c, 18));
-        if (on) look.setStroke(Math.max(1, dp(c, 1)), accent);
-        tab.setBackground(look);
+        if (on) tab.setBackground(new Underline(accent, side, dp(c, 2.5f), dp(c, 5)));
+        tab.setForeground(Style.pressable(0, dp(c, 12)));
         tab.setSelected(on);
         tab.setContentDescription(name + (on ? ", showing" : ""));
         return tab;
     }
 
-    private static View control(Context c, int icon, String label, Runnable action) {
+    /** A short rounded line along the bottom of a view, as wide as its text. */
+    static final class Underline extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bar = new RectF();
+        private final int inset, thickness, lift;
+
+        Underline(int color, int inset, int thickness, int lift) {
+            paint.setColor(color);
+            this.inset = inset;
+            this.thickness = thickness;
+            this.lift = lift;
+        }
+
+        @Override public void draw(Canvas canvas) {
+            android.graphics.Rect bounds = getBounds();
+            bar.set(bounds.left + inset, bounds.bottom - lift - thickness, bounds.right - inset, bounds.bottom - lift);
+            canvas.drawRoundRect(bar, thickness / 2f, thickness / 2f, paint);
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    private static ImageView control(Context c, int icon, String label, Runnable action) {
         ImageView view = new ImageView(c);
         view.setImageResource(icon);
         view.setColorFilter(Style.MUTED);

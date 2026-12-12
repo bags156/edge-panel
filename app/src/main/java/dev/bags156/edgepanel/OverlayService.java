@@ -20,6 +20,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.IntentSender;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -41,6 +42,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcel;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
@@ -576,7 +578,6 @@ public final class OverlayService extends Service implements PanelView.Host {
 
     // ---- What the panel's taps do -------------------------------------------------------------
 
-    @Override public void close() { closePanel(); }
 
     /** Opens settings at the page that's showing, so what you add lands there. */
     @Override public void edit() {
@@ -633,8 +634,7 @@ public final class OverlayService extends Service implements PanelView.Host {
             return missing;
         }
         try {
-            Context themed = new ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault);
-            AppWidgetHostView view = widgetHost.createView(themed, item.widgetId, info);
+            AppWidgetHostView view = widgetHost.createView(new WidgetContext(), item.widgetId, info);
             int widthDp = Math.round(width / getResources().getDisplayMetrics().density);
             if (Build.VERSION.SDK_INT >= 31) {
                 view.updateAppWidgetSize(new Bundle(), Collections.singletonList(new SizeF(widthDp, item.height)));
@@ -645,6 +645,48 @@ public final class OverlayService extends Service implements PanelView.Host {
         } catch (RuntimeException error) {
             Log.w(TAG, "Widget failed", error);
             return null;
+        }
+    }
+
+    /**
+     * The context widgets are shown in. A tap on a widget is sent through here, the way Android's
+     * own widget code does it, so the panel can close when the tap opens an app, as it does for an
+     * app icon. A widget's own buttons (play, a checkbox, next day) leave the panel open.
+     */
+    private final class WidgetContext extends ContextThemeWrapper {
+        WidgetContext() { super(OverlayService.this, android.R.style.Theme_DeviceDefault); }
+
+        @Override public void startIntentSender(IntentSender intent, Intent fillInIntent, int flagsMask, int flagsValues,
+                                                int extraFlags) throws IntentSender.SendIntentException {
+            super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags);
+            afterWidgetTap(intent);
+        }
+
+        @Override public void startIntentSender(IntentSender intent, Intent fillInIntent, int flagsMask, int flagsValues,
+                                                int extraFlags, Bundle options) throws IntentSender.SendIntentException {
+            super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags, options);
+            afterWidgetTap(intent);
+        }
+    }
+
+    private void afterWidgetTap(IntentSender sent) {
+        if (opensAnApp(sent)) main.post(this::closePanel);
+    }
+
+    /** Whether what a widget sent opens an activity; on Android 11 and older, assumed so. */
+    private static boolean opensAnApp(IntentSender sent) {
+        if (Build.VERSION.SDK_INT < 31 || sent == null) return true;
+        Parcel parcel = Parcel.obtain();
+        try {
+            // An IntentSender and a PendingIntent are the same thing underneath; this reads one as the other.
+            IntentSender.writeIntentSenderOrNullToParcel(sent, parcel);
+            parcel.setDataPosition(0);
+            PendingIntent pending = PendingIntent.readPendingIntentOrNullFromParcel(parcel);
+            return pending == null || pending.isActivity();
+        } catch (RuntimeException error) {
+            return true;
+        } finally {
+            parcel.recycle();
         }
     }
 

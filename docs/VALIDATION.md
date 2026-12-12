@@ -240,3 +240,16 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   `aSavedSwipeMenuIsLeftBehind` covers it. Style 3 and older layouts still gain Widgets and Contacts pages once.
 - Emulator: `14-angled-swipe` (opens at Apps after the panel was left on Widgets, with `14-ui.txt`), plus the sideways
   page checks and `23-panel-widgets` reached by swiping.
+
+## Lighter header, widget taps close the panel — version 0.10.1
+
+- Header: tabs are plain 14 sp medium words (12.5 sp when they'd otherwise not fit), white for the showing page with a
+  2.5 dp accent `Underline` under its text and gray for the others, all the same weight so nothing shifts. A 19 dp
+  pencil in a 40 dp target; the close button, its `Host.close` and the divider are gone. The folder and single-page
+  titles use the same 14 sp style.
+- Widgets: shown in a `WidgetContext`. Android's widget code sends a tapped widget's PendingIntent with the view's
+  context's `startIntentSender`, so that context sends it unchanged, then closes the panel if it opens an activity
+  (`PendingIntent.isActivity`, Android 12 and newer, reading the IntentSender as a PendingIntent through a Parcel;
+  older Android closes after any widget tap). `setInteractionHandler` would have been cleaner, but it isn't in the
+  public SDK. Emulator: `23b-widget-tapped` and `windows-after-widget-tap.txt` (no "Edge Panel"
+  panel window after tapping the Calendar widget's month heading).
