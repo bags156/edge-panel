@@ -183,3 +183,11 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   panel slides in with a slight overshoot.
 - Picking is unchanged (`SwipeMathTest`). Unit tests, assemble and lint passed in CI; the emulator checks for aimed and
   held swipes, cancel, and opening choices still pass, with screenshots of the band mid-swipe.
+
+## Menu graphics — version 0.7.1
+
+- The menu is three rounded pills along the "(" (60 dp thick, the band's ends reaching the edge), each with a soft
+  shadow (or an accent glow when chosen), a top-to-bottom gradient and a light top edge. Each shows a preview of what
+  it opens: up to four app icons, up to three contact faces, widget apps' icons, an app's or tool's own icon, or a
+  symbol for an empty page. Springs and picking are unchanged.
+- `SwipeMathTest` (8 tests) ran locally and in CI with the other unit tests, assemble and lint.

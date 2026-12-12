@@ -66,7 +66,7 @@ public class SwipeMathTest {
     @Test public void theBandsEndsComeBackToTheEdge() {
         double radians = Math.toRadians(SwipeMath.SPAN);
         double endInward = SwipeMath.RADIUS * Math.cos(radians) - SwipeMath.OFFSET;
-        assertTrue(endInward < 16);
+        assertTrue(endInward - SwipeMath.THICKNESS / 2 < 4); // the round ends reach the edge
         assertEquals(SwipeMath.HALF_HEIGHT, SwipeMath.RADIUS * Math.sin(radians), 0.01);
     }
 }
