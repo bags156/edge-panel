@@ -16,7 +16,7 @@ final class SwipeMath {
     /** The radius of the band's middle line, so its middle is {@code RADIUS - OFFSET} (64 dp) in from the edge. */
     static final float RADIUS = 240;
     /** How thick the band is. */
-    static final float THICKNESS = 60;
+    static final float THICKNESS = 56;
     /** How far up and down from where the swipe began the band's middle line reaches. */
     static final float HALF_HEIGHT = 126;
     /** The band's half length as an angle around the ring's center, in degrees (about 32). */

@@ -200,3 +200,10 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   the showing tab, outlined Edit panel. Settings: outlined black cards, monochrome line icons, small-caps headings,
   outlined primary buttons and fields, outlined preview.
 - Unit tests, assemble and lint passed in CI; emulator screenshots of settings, the panel and the menu mid-swipe.
+
+## Icons with a name tag — version 0.8.1
+
+- Chosen by Will from three mockups: each pill shows a thin line icon (or an app's or tool's own); only the chosen one
+  shows its name, in accent small capitals on a black tag beside the pill. Pills are 56 dp. The menu window is wider so
+  the tag fits.
+- `SwipeMathTest` (8) ran locally and in CI with the other unit tests, assemble and lint.

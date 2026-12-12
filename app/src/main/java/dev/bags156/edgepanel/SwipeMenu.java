@@ -21,8 +21,8 @@ import java.util.Map;
 
 /**
  * The swipe menu: the handle grows into a curve of up to three black pills with thin outlines,
- * each with its name in small capitals along the curve. They unfurl with a bounce; the one the
- * swipe is heading for springs out with its outline and name in the accent; letting go sends a
+ * each with a thin line icon. They unfurl with a bounce; the one the swipe is heading for springs
+ * out with its outline and icon in the accent and its name on a tag beside it; letting go sends a
  * thin ring out of it while the rest tuck away.
  * The handle keeps the touch; this window only draws.
  */
@@ -36,6 +36,9 @@ final class SwipeMenu {
     private final boolean[] active = new boolean[Layout.SLOTS];
     private final double[][] sections;
     private final String[] labels = new String[Layout.SLOTS];
+    /** Each pill's icon: a thin line symbol (tinted), or an app's or quick tool's own picture. */
+    private final Drawable[] icons = new Drawable[Layout.SLOTS];
+    private final boolean[] tinted = new boolean[Layout.SLOTS];
     private final Notch notch;
     private int slot = SwipeMath.NONE;
     private boolean wentOut, leaving;
@@ -92,6 +95,9 @@ final class SwipeMenu {
             active[i] = !choice.isNone();
             if (!active[i]) continue;
             labels[i] = label(context, layout, choice);
+            icons[i] = picture(choice, iconCache);
+            tinted[i] = icons[i] == null;
+            if (tinted[i]) icons[i] = context.getDrawable(symbol(layout, choice)).mutate();
             // The middle unfurls first, then up, then down, like a fan opening.
             appearAt[i] = now + (i == Layout.STRAIGHT ? 0 : i == Layout.UP ? 45 : 90);
         }
@@ -104,7 +110,8 @@ final class SwipeMenu {
         // Only as big as the band (and its bounce and glow), and touchable: Android draws other
         // apps' untouchable overlays at 80% opacity at most, which let the screen behind show
         // through. The finger stays with the handle, which the swipe started on.
-        int width = dp(SwipeMath.RADIUS + SwipeMath.THICKNESS / 2 + 60 - SwipeMath.OFFSET);
+        // Wide enough for the chosen one's name tag beside the curve, too.
+        int width = dp(SwipeMath.RADIUS + SwipeMath.THICKNESS / 2 + 60 - SwipeMath.OFFSET + 130);
         int height = dp(2 * (SwipeMath.HALF_HEIGHT + SwipeMath.THICKNESS / 2 + 60));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, height,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -182,7 +189,8 @@ final class SwipeMenu {
         private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint spark = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        private final Path piece = new Path(), line = new Path();
+        private final Path piece = new Path();
+        private final android.graphics.RectF tag = new android.graphics.RectF();
         private final int[] at = new int[2];
         private float edgeX, oy, across, along, shiftIn, shiftDown;
 
@@ -190,10 +198,10 @@ final class SwipeMenu {
             super(context);
             edge.setStyle(Paint.Style.STROKE);
             edge.setStrokeWidth(Math.max(1, dp(1)));
-            text.setTextSize(dp(11.5f));
+            text.setTextSize(dp(12));
             text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             text.setTextAlign(Paint.Align.CENTER);
-            text.setLetterSpacing(0.18f);
+            text.setLetterSpacing(0.14f);
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -236,23 +244,42 @@ final class SwipeMenu {
                     edge.setAlpha(Math.round(255 * fade));
                     canvas.drawPath(piece, edge);
 
-                    // The word, in small capitals along the curve, reading downward like a book's spine.
+                    // A thin line icon in the middle of the pill. The chosen one turns the accent,
+                    // hops up a little and wobbles as its spring settles.
                     int alpha = Math.round(255 * fade * Math.min(1f, Math.max(0f, (shown - 0.5f) / 0.5f)));
-                    text.setTextSize(dp(11.5f) * (1f + 0.08f * Math.max(0f, pop)));
-                    text.setColor(blend(0xffe8e8ea, accent, on));
-                    text.setAlpha(alpha);
-                    double length = Math.toRadians(to - from) * middleLine;
-                    String word = TextUtils.ellipsize(labels[i].toUpperCase(Locale.getDefault()), text,
-                            dp((float) length - 16), TextUtils.TruncateAt.END).toString();
-                    line.reset();
-                    line.moveTo(px(from, middleLine), py(from, middleLine));
-                    for (double a = from; a < to; a += 1.5) line.lineTo(px(a, middleLine), py(a, middleLine));
-                    line.lineTo(px(to, middleLine), py(to, middleLine));
-                    // Centred along the curve (Android centres text on a path for a centred paint), and
-                    // across it by half a capital letter's height.
-                    canvas.drawTextOnPath(word, line, 0, text.getTextSize() * 0.35f, text);
                     double middle = (from + to) / 2;
                     float cx = px(middle, middleLine), cy = py(middle, middleLine);
+                    int size = dp(tinted[i] ? 22 : 30);
+                    float hop = 1f + 0.15f * Math.max(0f, pop);
+                    float wobble = Math.max(-12f, Math.min(12f, -lift[i].velocity * 0.8f));
+                    canvas.save();
+                    canvas.rotate(onRight ? wobble : -wobble, cx, cy);
+                    canvas.scale(hop, hop, cx, cy);
+                    Drawable icon = icons[i];
+                    icon.setBounds(Math.round(cx - size / 2f), Math.round(cy - size / 2f), Math.round(cx + size / 2f), Math.round(cy + size / 2f));
+                    if (tinted[i]) icon.setTint(blend(0xffe8e8ea, accent, on));
+                    icon.setAlpha(alpha);
+                    icon.draw(canvas);
+                    canvas.restore();
+
+                    // Only the chosen one shows its name: small capitals in the accent on a black tag
+                    // beside the pill, so it reads on any wallpaper. It slides in as the pill pops.
+                    if (on > 0.02f && !(leaving && i == plucked && leftFor > 0.05f)) {
+                        String word = labels[i].toUpperCase(Locale.getDefault());
+                        float width = text.measureText(word);
+                        float reach = dp((float) (SwipeMath.THICKNESS / 2 + LIFT + 14)) + dp(10) * (1f - on);
+                        float right = onRight ? cx - reach : cx + reach + width + dp(20);
+                        float left = right - width - dp(20);
+                        float top = cy - dp(14), bottom = cy + dp(14);
+                        tag.set(left, top, right, bottom);
+                        fill.setColor(0xff000000);
+                        fill.setAlpha(Math.round(255 * on * fade));
+                        canvas.drawRoundRect(tag, dp(14), dp(14), fill);
+                        text.setColor(accent);
+                        text.setAlpha(Math.round(255 * on * fade));
+                        Paint.FontMetrics metrics = text.getFontMetrics();
+                        canvas.drawText(word, (left + right) / 2f, cy - (metrics.ascent + metrics.descent) / 2f, text);
+                    }
                     if (leaving && i == plucked) sparks(canvas, cx, cy, leftFor, accent);
                 }
             }
@@ -388,6 +415,23 @@ final class SwipeMenu {
         if (widgets > page.items.size() / 2 || name.contains("widget")) return R.drawable.ic_widget;
         if (contacts > page.items.size() / 2 || name.contains("contact") || name.contains("people")) return R.drawable.ic_person;
         return R.drawable.ic_apps;
+    }
+
+    /** An app's own icon, or a quick tool's; null for the ones drawn as a tinted line symbol. */
+    private Drawable picture(Layout.Choice choice, Map<String, Drawable> iconCache) {
+        if (Layout.Choice.APP.equals(choice.type)) {
+            ActivityInfo info = AppCatalog.resolve(context.getPackageManager(), choice.component);
+            Drawable icon = info == null ? null : PanelView.appIcon(context, info, iconCache);
+            if (icon == null) return null;
+            // A copy, so fading it here doesn't fade the same icon in the panel.
+            Drawable.ConstantState state = icon.getConstantState();
+            return state != null ? state.newDrawable().mutate() : icon;
+        }
+        if (Layout.Choice.TOOL.equals(choice.type)) {
+            Tools.Tool tool = Tools.find(choice.tool);
+            return tool == null ? null : Icons.symbol(context, tool.symbol, dp(30));
+        }
+        return null;
     }
 
     private float density() { return context.getResources().getDisplayMetrics().density; }
