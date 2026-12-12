@@ -1,5 +1,6 @@
 package dev.bags156.edgepanel;
 
+import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.os.Build;
@@ -41,7 +42,9 @@ public final class HandleTile extends TileService {
         tile.updateTile();
     }
 
+    // The Intent version is only used below Android 14, where the PendingIntent one doesn't exist.
     @SuppressWarnings("deprecation")
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     private void openSettings() {
         Intent intent = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (Build.VERSION.SDK_INT >= 34) {
