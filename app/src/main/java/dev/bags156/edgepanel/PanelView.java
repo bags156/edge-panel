@@ -76,7 +76,7 @@ final class PanelView {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
         GradientDrawable look = Style.shape(Style.background(layout), dp(c, 24));
-        look.setStroke(Math.max(1, dp(c, 1) / 2), Style.EDGE);
+        look.setStroke(Math.max(1, dp(c, 1)), Style.LINE);
         card.setBackground(look);
         card.setClickable(true); // taps between icons stay in the panel instead of closing it
         card.setFocusable(View.NOT_FOCUSABLE);
@@ -174,10 +174,10 @@ final class PanelView {
             card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        // The bottom row: a tonal pill, as Message Center's "Open Message Center".
-        TextView edit = Style.text(c, "Edit panel", 14, accent, true);
+        // The bottom row: an outlined pill in small capitals.
+        TextView edit = Style.caps(c, "Edit panel", 11.5f, Style.TEXT);
         edit.setGravity(Gravity.CENTER);
-        edit.setBackground(Style.pressable(Style.mix(accent, Color.WHITE, 0f, 0x1f), dp(c, 22)));
+        edit.setBackground(Style.pressableOutline(c, dp(c, 22), Style.LINE));
         edit.setOnClickListener(v -> host.edit());
         LinearLayout.LayoutParams editAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 40));
         editAt.setMargins(dp(c, 8), dp(c, 6), dp(c, 8), 0);
@@ -211,20 +211,21 @@ final class PanelView {
     }
 
     private static TextView title(Context c, String text) {
-        TextView title = Style.text(c, text, 20, Color.WHITE, true);
+        TextView title = Style.caps(c, text, 12, Style.INK);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Style.heading(title);
         return title;
     }
 
+    /** A page tab: a small capital word; the showing one in the accent, outlined. */
     private static TextView tab(Context c, String name, boolean on, int accent) {
-        TextView tab = Style.text(c, name, 13, on ? accent : Style.MUTED, true);
+        TextView tab = Style.caps(c, name, 11, on ? accent : Style.MUTED);
         tab.setGravity(Gravity.CENTER);
         tab.setPadding(dp(c, 10), 0, dp(c, 10), 0);
         tab.setSingleLine(true);
-        GradientDrawable look = Style.shape(on ? Style.mix(accent, Color.WHITE, 0f, 0x2e) : 0, dp(c, 18));
-        if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);
+        GradientDrawable look = Style.shape(0, dp(c, 18));
+        if (on) look.setStroke(Math.max(1, dp(c, 1)), accent);
         tab.setBackground(look);
         tab.setSelected(on);
         tab.setContentDescription(name + (on ? ", showing" : ""));

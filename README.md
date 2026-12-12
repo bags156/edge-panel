@@ -8,8 +8,8 @@ This is an independent implementation; it contains no Panels source code or asse
 
 - A slim handle on the left, right or both edges, in the style of Message Center's side panel. Swipe in or tap
   to open the panel; hold the handle and drag to move it.
-- A swipe menu: swipe in and the handle grows into a curved band, "(" on the right edge or ")" on the left,
-  split along its length into up to three sections. Swipe toward one (straight in, up-and-in or down-and-in)
+- A swipe menu: swipe in and the handle grows into a curve of black pills, "(" on the right edge or ")" on the left,
+  each named in small capitals along the curve. Swipe toward one (straight in, up-and-in or down-and-in)
   and let go; sliding along the band works too. Out of the box, straight in opens
   Apps, up opens Widgets, and down opens Contacts. Each direction can instead open any page, every app A to Z,
   one app, or a quick tool. A tap opens straight in; going back to where the swipe began cancels.

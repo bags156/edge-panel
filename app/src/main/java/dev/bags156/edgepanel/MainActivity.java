@@ -520,9 +520,8 @@ public final class MainActivity extends Activity {
         stagePage = page;
         stageState.page = page;
         stageState.folder = -1;
-        GradientDrawable wallpaper = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {0xff27324a, 0xff0d1117});
-        wallpaper.setCornerRadius(dp(24));
-        stage.setBackground(wallpaper);
+        // A faint outline for the screen; the panel's own outline shows it against the black.
+        stage.setBackground(Style.outlined(this, dp(24), 0x1fffffff));
         stage.setClipToOutline(true);
         stage.setMinimumHeight(dp(heightDp));
         stage.setTag(heightDp);
@@ -1784,8 +1783,8 @@ public final class MainActivity extends Activity {
     // ---- Building blocks, as in Message Center's settings -------------------------------------
 
     private void label(String title) {
-        TextView view = Style.text(this, title, 13, Style.MUTED, true);
-        view.setPadding(dp(16), dp(18), dp(16), dp(8));
+        TextView view = Style.caps(this, title, 11, Style.MUTED);
+        view.setPadding(dp(16), dp(22), dp(16), dp(10));
         body.addView(view);
     }
 
@@ -1794,7 +1793,7 @@ public final class MainActivity extends Activity {
         if (title != null) label(title);
         LinearLayout group = new LinearLayout(this);
         group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(Style.shape(Style.CARD, dp(22)));
+        group.setBackground(Style.outlined(this, dp(18), Style.LINE));
         group.setClipToOutline(true);
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         at.topMargin = title == null ? dp(8) : 0;
@@ -1813,11 +1812,12 @@ public final class MainActivity extends Activity {
         group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
+    /** A row's icon: a plain white line drawing (red only for deleting), no colored tile. */
     private void chip(ImageView view, int icon, int color) {
         view.setImageResource(icon);
-        view.setColorFilter(Color.WHITE);
-        view.setBackground(Style.shape(color, dp(10)));
-        view.setPadding(dp(6), dp(6), dp(6), dp(6));
+        view.setColorFilter(color == Style.RED ? Style.DANGER : Style.TEXT);
+        view.setBackground(null);
+        view.setPadding(dp(5), dp(5), dp(5), dp(5));
     }
 
     private LinearLayout line(int icon, int color, String title, String sub) {
@@ -1940,8 +1940,8 @@ public final class MainActivity extends Activity {
             boolean on = values[i].equals(current);
             TextView pill = Style.text(this, names[i], 14, on ? accent : Style.MUTED, true);
             pill.setGravity(Gravity.CENTER);
-            GradientDrawable look = Style.shape(on ? Style.mix(accent, Color.WHITE, 0f, 0x2e) : 0, dp(18));
-            if (!on) look.setStroke(Math.max(1, dp(1)), 0x26ffffff);
+            GradientDrawable look = Style.shape(0, dp(18));
+            look.setStroke(Math.max(1, dp(1)), on ? accent : Style.LINE);
             pill.setBackground(look);
             pill.setContentDescription(title + " " + names[i] + (on ? ", chosen" : ""));
             final String value = values[i];
@@ -2033,7 +2033,8 @@ public final class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(10), dp(20), dp(24));
         GradientDrawable panel = new GradientDrawable();
-        panel.setColor(Style.SHEET);
+        panel.setColor(Style.BLACK);
+        panel.setStroke(Math.max(1, dp(1)), Style.LINE);
         float r = dp(28);
         panel.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
         box.setBackground(panel);
@@ -2083,10 +2084,10 @@ public final class MainActivity extends Activity {
 
     private TextView primaryButton(String label, Runnable action) {
         int accent = Style.accent(layout);
-        TextView button = Style.text(this, label, 16, Style.BLACK, true);
+        TextView button = Style.caps(this, label, 13, accent);
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(50));
-        button.setBackground(Style.pressable(accent, dp(25)));
+        button.setBackground(Style.pressableOutline(this, dp(25), accent));
         button.setOnClickListener(v -> action.run());
         return button;
     }
@@ -2098,7 +2099,7 @@ public final class MainActivity extends Activity {
         field.setTextColor(Style.INK);
         field.setHintTextColor(Style.MUTED);
         field.setTextSize(16);
-        field.setBackground(Style.shape(0x14ffffff, dp(16)));
+        field.setBackground(Style.outlined(this, dp(16), Style.LINE));
         field.setPadding(dp(16), dp(14), dp(16), dp(14));
         return field;
     }
