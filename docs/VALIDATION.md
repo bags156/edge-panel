@@ -265,3 +265,20 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   "Hide for a minute" / "Show now" action on the running notification.
 - Emulator: `cmd statusbar click-tile` twice; `windows-hidden.txt` has no Edge Panel windows, `windows-shown-again.txt`
   has the handle.
+
+## Hide in these apps — version 0.12.0
+
+- `Layout.hideIn` (component names, up to 60, under `handle.hideIn`; missing in older layouts means none) and
+  `hidesIn(package)`. `appsToHideInAreSavedAndMatchedByPackage` covers saving, matching and refusing bad entries.
+- `PanelAccessibility` switches its event types at run time: `TYPE_WINDOW_STATE_CHANGED` only while the list has
+  apps, none otherwise. It still can't retrieve window content. An event counts only if its class is an activity of
+  that package (cached), so dialogs, the keyboard and the notification shade don't change what's "in front".
+- `OverlayService.inFront` stores the package; `updateHandles` makes the handle INVISIBLE while a chosen app is in
+  front. An invisible window's input is NOT_VISIBLE, which Android doesn't count as covering another app.
+- Emulator: Chrome chosen, Accessibility on via `settings`. `input-in-chrome.txt` and `input-at-home.txt` give the
+  handle window's inputConfig in each state.
+- Going home has to count as leaving: the launcher usually has no Launcher-category entry, so without a `<queries>`
+  entry for the HOME category its activity couldn't be looked up and the handle stayed hidden on the home screen.
+  The manifest now queries HOME. (The emulator run before that fix showed exactly this.)
+- The screenshot script's `tap_text` now ignores case: buttons have been in capitals since 0.8.0, so "Save" stopped
+  matching and the choose and import saves hadn't been exercised since.

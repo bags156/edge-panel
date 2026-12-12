@@ -22,20 +22,20 @@ shoot() {
 
 scroll_down() { adb shell input swipe 540 1900 540 700 600; }
 
-# Taps the centre of the first on-screen element whose text contains $1.
+# Taps the centre of the first on-screen element whose text contains $1, ignoring case (buttons are in capitals).
 tap_text() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   adb shell cat /sdcard/ui.xml > ui.xml
   local point
   point=$(python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
-needle = sys.argv[1]
+needle = sys.argv[1].lower()
 try:
     nodes = list(ET.parse("ui.xml").iter("node"))
 except ET.ParseError:
     nodes = []
-exact = [n for n in nodes if needle == (n.get("text") or "") or needle == (n.get("content-desc") or "")]
-partial = [n for n in nodes if needle in (n.get("text") or "")]
+exact = [n for n in nodes if needle == (n.get("text") or "").lower() or needle == (n.get("content-desc") or "").lower()]
+partial = [n for n in nodes if needle in (n.get("text") or "").lower()]
 for node in (exact or partial)[:1]:
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     print((x1 + x2) // 2, (y1 + y2) // 2)
@@ -174,6 +174,30 @@ shoot 24-handle-hidden 0
 adb shell cmd statusbar click-tile "$PKG/.HandleTile"; sleep 2
 adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-shown-again.txt" || true
 adb shell dumpsys notification --noredact | grep -E "android.text=|actions=" | grep -i -A1 "handle" | head -6 > "$OUT/notification.txt" || true
+
+# Hide in chosen apps: with Accessibility on and Chrome chosen, the handle steps aside while Chrome is in
+# front (its input window is NOT_VISIBLE, so it can't count as covering Chrome) and is back at home.
+adb shell settings put secure enabled_accessibility_services "$PKG/.PanelAccessibility"
+adb shell settings put secure accessibility_enabled 1; sleep 3
+launch; sleep 3
+for _ in 1 2 3 4 5 6 7 8; do
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml | grep -q 'text="Hide in these apps"' && break
+  scroll_down; sleep 1
+done
+tap_text "Hide in these apps"; sleep 2
+tap_text "Chrome"; sleep 1
+tap_text "Save"; sleep 2
+shoot 26-hide-in-apps 1
+adb shell monkey -p com.android.chrome -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 5
+shoot 26b-in-chrome 0
+adb shell dumpsys input | grep -o "Edge Panel handle', id=[0-9]*, displayId=[0-9]*, inputConfig=[A-Z_ |]*" > "$OUT/input-in-chrome.txt" || true
+adb shell dumpsys window windows | grep -A30 "Edge Panel handle}" | grep -o "mViewVisibility=0x[0-9a-f]*\\|isOnScreen=[a-z]*\\|isVisible=[a-z]*" | sort -u >> "$OUT/input-in-chrome.txt" || true
+adb shell input keyevent KEYCODE_HOME; sleep 3
+shoot 26c-back-home 0
+adb shell dumpsys input | grep -o "Edge Panel handle', id=[0-9]*, displayId=[0-9]*, inputConfig=[A-Z_ |]*" > "$OUT/input-at-home.txt" || true
+adb shell dumpsys window windows | grep -A30 "Edge Panel handle}" | grep -o "mViewVisibility=0x[0-9a-f]*\\|isOnScreen=[a-z]*\\|isVisible=[a-z]*" | sort -u >> "$OUT/input-at-home.txt" || true
+adb shell dumpsys input | grep -B2 -A8 "Edge Panel handle" | head -40 > "$OUT/input-raw.txt" || true
 
 # The preview's Tools page and a folder, in the new color.
 adb shell am force-stop "$PKG"; launch; sleep 3

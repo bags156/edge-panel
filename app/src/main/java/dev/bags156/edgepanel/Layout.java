@@ -41,6 +41,9 @@ final class Layout {
     int handlePosition = 50;   // percent of the screen height, measured to the handle's middle
     boolean hideInFullscreen;
     boolean hideWithKeyboard;
+    /** Apps (component names) the handle steps aside in, like a browser that won't take a tap while it shows. */
+    final List<String> hideIn = new ArrayList<>();
+    static final int MAX_HIDE_IN = 60;
     boolean haptics = true;
     int columns = 4;
     int iconSize = 44;         // dp: four across and six down shows 24 apps at once
@@ -59,6 +62,13 @@ final class Layout {
     }
 
     static String newId() { return "p" + UUID.randomUUID().toString().replace("-", "").substring(0, 10); }
+
+    /** Whether the handle steps aside while this app (a package name) is in front. */
+    boolean hidesIn(String packageName) {
+        if (packageName == null) return false;
+        for (String app : hideIn) if (app.startsWith(packageName + "/")) return true;
+        return false;
+    }
 
     int pageIndex(String id) {
         for (int i = 0; i < pages.size(); i++) if (pages.get(i).id.equals(id)) return i;
@@ -254,7 +264,7 @@ final class Layout {
         JSONObject handle = new JSONObject().put("color", handleColor).put("opacity", handleOpacity)
                 .put("width", handleWidth).put("height", handleHeight).put("position", handlePosition)
                 .put("hideInFullscreen", hideInFullscreen).put("hideWithKeyboard", hideWithKeyboard)
-                .put("haptics", haptics);
+                .put("hideIn", new JSONArray(hideIn)).put("haptics", haptics);
         JSONObject panel = new JSONObject().put("columns", columns).put("iconSize", iconSize).put("labels", labels)
                 .put("background", background);
         JSONArray pageArray = new JSONArray();
@@ -287,6 +297,15 @@ final class Layout {
             layout.handlePosition = number(handle, "position", 5, 95, 50);
             layout.hideInFullscreen = flag(handle, "hideInFullscreen", false);
             layout.hideWithKeyboard = flag(handle, "hideWithKeyboard", false);
+            if (handle.has("hideIn")) {
+                JSONArray apps = handle.getJSONArray("hideIn");
+                if (apps.length() > MAX_HIDE_IN) throw invalid("apps to hide in");
+                for (int i = 0; i < apps.length(); i++) {
+                    String app = apps.getString(i);
+                    if (app.length() > 512 || !COMPONENT.matcher(app).matches()) throw invalid("apps to hide in");
+                    if (!layout.hideIn.contains(app)) layout.hideIn.add(app);
+                }
+            }
             layout.haptics = flag(handle, "haptics", true);
         }
         if (json.has("panel")) {

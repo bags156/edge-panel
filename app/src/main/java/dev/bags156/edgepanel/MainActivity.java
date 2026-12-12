@@ -289,12 +289,15 @@ public final class MainActivity extends Activity {
                 layout.hideInFullscreen, value -> { layout.hideInFullscreen = value; persist(); });
         toggle(behavior, R.drawable.ic_keyboard, Style.ORANGE, "Hide while typing", "Experimental.",
                 layout.hideWithKeyboard, value -> { layout.hideWithKeyboard = value; persist(); });
+        row(behavior, R.drawable.ic_side, Style.ORANGE, "Hide in these apps", hideInSummary(),
+                !layout.hideIn.isEmpty() && !PanelAccessibility.enabled(this) ? "Needs Accessibility" : "",
+                this::chooseHideIn);
         toggle(behavior, R.drawable.ic_vibrate, Style.PINK, "Vibrate when it opens", null,
                 layout.haptics, value -> { layout.haptics = value; persist(); });
 
         LinearLayout permissions = group("Permissions");
         row(permissions, R.drawable.ic_accessibility, Style.BLUE, "Accessibility",
-                "For the Home, Back, Recent apps, Screenshot and Lock tools. Reads nothing on screen.",
+                "For the Home, Back, Recent apps, Screenshot and Lock tools, and to hide the handle in apps you choose. Reads nothing on screen.",
                 PanelAccessibility.enabled(this) ? "On" : "Off", () -> tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         row(permissions, R.drawable.ic_sliders, Style.AMBER, "Modify system settings", "For the Brightness and Auto-rotate tools.",
                 Settings.System.canWrite(this) ? "Allowed" : "Off",
@@ -600,6 +603,34 @@ public final class MainActivity extends Activity {
             fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, Style.BLACK}));
             stage.addView(fade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM));
         }
+    }
+
+    private String hideInSummary() {
+        if (layout.hideIn.isEmpty()) return "Like Brave, which won't take a tap on a site's permission prompt while the handle shows.";
+        Map<String, String> names = new HashMap<>();
+        for (AppCatalog.Entry entry : AppCatalog.load(this)) names.put(entry.component, entry.label);
+        List<String> shown = new ArrayList<>();
+        for (String app : layout.hideIn) {
+            String name = names.get(app);
+            shown.add(name != null ? name : app.substring(0, app.indexOf('/')));
+        }
+        return TextUtils.join(", ", shown);
+    }
+
+    /** Picks the apps the handle steps aside in; they need the accessibility service to be noticed. */
+    private void chooseHideIn() {
+        List<String> chosen = new ArrayList<>(layout.hideIn);
+        appPicker("Hide in these apps", "The handle steps aside while one of these is in front, and comes back when you leave. "
+                + "This uses Accessibility, which tells Edge Panel which app is in front and nothing else.", chosen, chosen, picked -> {
+            layout.hideIn.clear();
+            for (String app : picked) if (layout.hideIn.size() < Layout.MAX_HIDE_IN) layout.hideIn.add(app);
+            persist();
+            render();
+            if (!layout.hideIn.isEmpty() && !PanelAccessibility.enabled(this)) {
+                toast("Turn on Accessibility for Edge Panel so it can tell when those apps are open.");
+                tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            }
+        });
     }
 
     /** Offers to put the hide-for-a-minute tile in Quick Settings (Android 13+), or says how. */

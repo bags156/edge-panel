@@ -14,6 +14,8 @@ This is an independent implementation; it contains no Panels source code or asse
   never reaches the app underneath.
 - Hide for a minute: Chrome, Brave and some banking apps won't take a tap while another app's window is on screen.
   The Edge Panel Quick Settings tile (or the notification) hides the handle for a minute; tap again to bring it back.
+- Hide in these apps: pick apps (Brave, say) and the handle steps aside whenever one is in front. Uses the optional
+  accessibility service, which then hears only which app is in front.
 - One accent color you choose (nine presets or any hex color) for the handle, the chosen tab and the button.
 - Pages, each holding:
   - **Apps**, opened normally or in a pop-up window (long-press an app to open it the other way).
