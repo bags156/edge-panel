@@ -165,6 +165,16 @@ shoot 23b-widget-tapped 3
 adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-after-widget-tap.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
+# The Quick Settings tile hides the handle for a minute, leaving no window for a browser to object to,
+# and a second tap brings it back.
+adb shell cmd statusbar add-tile "$PKG/.HandleTile" > /dev/null 2>&1 || true; sleep 1
+adb shell cmd statusbar click-tile "$PKG/.HandleTile"; sleep 2
+adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-hidden.txt" || true
+shoot 24-handle-hidden 0
+adb shell cmd statusbar click-tile "$PKG/.HandleTile"; sleep 2
+adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-shown-again.txt" || true
+adb shell dumpsys notification --noredact | grep -E "android.text=|actions=" | grep -i -A1 "handle" | head -6 > "$OUT/notification.txt" || true
+
 # The preview's Tools page and a folder, in the new color.
 adb shell am force-stop "$PKG"; launch; sleep 3
 tap_text "Tools"

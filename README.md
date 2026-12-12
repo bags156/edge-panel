@@ -12,6 +12,8 @@ This is an independent implementation; it contains no Panels source code or asse
   Swipe left or right across a page to move to the next or previous one, or tap its tab.
   A tap outside or Back dismisses it, and so does opening anything from it, widgets included; the outside tap
   never reaches the app underneath.
+- Hide for a minute: Chrome, Brave and some banking apps won't take a tap while another app's window is on screen.
+  The Edge Panel Quick Settings tile (or the notification) hides the handle for a minute; tap again to bring it back.
 - One accent color you choose (nine presets or any hex color) for the handle, the chosen tab and the button.
 - Pages, each holding:
   - **Apps**, opened normally or in a pop-up window (long-press an app to open it the other way).

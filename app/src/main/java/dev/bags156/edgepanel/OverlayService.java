@@ -80,6 +80,22 @@ public final class OverlayService extends Service implements PanelView.Host {
     static final String STOP = "STOP";
     /** Opens the panel right away (from settings' "Show the panel"). */
     static final String OPEN = "dev.bags156.edgepanel.OPEN_PANEL";
+    /** Hides the handle for a minute, or brings it back early (the Quick Settings tile and the notification). */
+    static final String HIDE = "dev.bags156.edgepanel.HIDE_HANDLE", SHOW = "dev.bags156.edgepanel.SHOW_HANDLE";
+    private static final long HIDE_FOR = 60_000;
+    /**
+     * Until when the handle is hidden (uptime). Chrome, Brave and some banking apps refuse a tap
+     * while another app's window is on screen, even one the size of the handle, so it steps aside.
+     */
+    static volatile long hiddenUntil;
+
+    static boolean hidden() { return SystemClock.uptimeMillis() < hiddenUntil; }
+
+    private final Runnable reshow = () -> {
+        hiddenUntil = 0;
+        if (running && handles.isEmpty()) showHandles();
+        refreshNotification();
+    };
     private static final String CHANNEL = "edge_panel", ALERTS = "edge_panel_alerts", TAG = "EdgePanel";
     private static final int RUNNING_NOTE = 1, STOPPED_NOTE = 2;
 
@@ -164,6 +180,14 @@ public final class OverlayService extends Service implements PanelView.Host {
             return START_NOT_STICKY;
         }
         running = true;
+        if (HIDE.equals(action)) {
+            hiddenUntil = SystemClock.uptimeMillis() + HIDE_FOR;
+            main.removeCallbacks(reshow);
+            main.postDelayed(reshow, HIDE_FOR);
+        } else if ((SHOW.equals(action) || OPEN.equals(action)) && hiddenUntil != 0) {
+            hiddenUntil = 0;
+            main.removeCallbacks(reshow);
+        }
         if (!OPEN.equals(action) || handles.isEmpty()) {
             layout = prefs.layout();
             rebuild();
@@ -223,12 +247,23 @@ public final class OverlayService extends Service implements PanelView.Host {
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, OverlayService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        boolean hidden = hidden();
+        PendingIntent toggle = PendingIntent.getService(this, 4,
+                new Intent(this, OverlayService.class).setAction(hidden ? SHOW : HIDE),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_side)
                 .setContentTitle("Edge Panel is on")
-                .setContentText("Swipe in from the handle to open your panel")
+                .setContentText(hidden ? "The handle is hidden for a minute" : "Swipe in from the handle to open your panel")
                 .setContentIntent(settings).setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, hidden ? "Show now" : "Hide for a minute", toggle).build())
                 .addAction(new Notification.Action.Builder(null, "Turn off", stop).build()).build();
+    }
+
+    private void refreshNotification() {
+        if (!foreground) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(RUNNING_NOTE, runningNotification());
     }
 
     /** Tells the person the panel stopped and gives them a one-tap way back. */
@@ -257,7 +292,7 @@ public final class OverlayService extends Service implements PanelView.Host {
     }
 
     private void showHandles() {
-        if (!Settings.canDrawOverlays(this)) return;
+        if (!Settings.canDrawOverlays(this) || hidden()) return;
         if (!Layout.LEFT.equals(layout.edge)) addHandle(true);
         if (!Layout.RIGHT.equals(layout.edge)) addHandle(false);
         if (layout.hideInFullscreen || layout.hideWithKeyboard) addProbe();
@@ -1057,6 +1092,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         if (cameras != null && torch != null) cameras.unregisterTorchCallback(torch);
         running = false;
         foreground = false;
+        hiddenUntil = 0;
         super.onDestroy();
     }
 

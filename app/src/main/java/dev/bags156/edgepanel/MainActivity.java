@@ -3,6 +3,7 @@ package dev.bags156.edgepanel;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
+import android.app.StatusBarManager;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
@@ -23,6 +24,7 @@ import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -246,6 +248,9 @@ public final class MainActivity extends Activity {
         toggle(status, R.drawable.ic_power, Style.GREEN, "Edge Panel", on ? "On · swipe in from " + side : "Off", on, this::setOn);
         row(status, R.drawable.ic_eye, Style.PURPLE, "Show the panel", "Opens it now, so you can see your changes.", null,
                 () -> turnOn(true));
+        row(status, R.drawable.ic_side, Style.AMBER, "Hide for a minute",
+                "For when a site or app says to close overlays. Adds a Quick Settings tile; the notification has it too.",
+                null, this::addTile);
 
         label("Preview");
         body.addView(previewStage(0, 340), stageParams());
@@ -595,6 +600,23 @@ public final class MainActivity extends Activity {
             fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, Style.BLACK}));
             stage.addView(fade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM));
         }
+    }
+
+    /** Offers to put the hide-for-a-minute tile in Quick Settings (Android 13+), or says how. */
+    private void addTile() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            StatusBarManager bar = getSystemService(StatusBarManager.class);
+            if (bar != null) {
+                bar.requestAddTileService(new ComponentName(this, HandleTile.class), getString(R.string.app_name),
+                        Icon.createWithResource(this, R.drawable.ic_side), getMainExecutor(), result -> {
+                            if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+                                toast("It's already in Quick Settings. Tap it to hide the handle for a minute.");
+                            }
+                        });
+                return;
+            }
+        }
+        toast("Open Quick Settings, tap the pencil, and drag in the Edge Panel tile.");
     }
 
     // ---- Items --------------------------------------------------------------------------------
