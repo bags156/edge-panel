@@ -207,3 +207,15 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   shows its name, in accent small capitals on a black tag beside the pill. Pills are 56 dp. The menu window is wider so
   the tag fits.
 - `SwipeMathTest` (8) ran locally and in CI with the other unit tests, assemble and lint.
+
+## Polish — version 0.8.2
+
+- Panel header: a pencil (content description "Edit panel") beside close replaces the bottom Edit panel row. Tabs are
+  measured against the room left; they tighten (10 sp, less padding) when they don't fit, and past that the row fades
+  at its edges and scrolls the showing tab into view.
+- Swipe menu: `SwipeMath.bandSections` shares the band equally between the choices in use (borders at the middle of
+  each gap); picking still goes by direction. `thePillsAreAllTheSameLength` replaces the border-at-direction test.
+- Settings preview: no outlined box; the panel at real size (scaled only to fit the width), centred with its handle,
+  the stage fitted to it up to 340/290/280 dp, with a fade when cut off.
+- App icon: adaptive icon (black background, three-pill foreground, monochrome layer) replacing `ic_panel`.
+- `SwipeMathTest` (8) ran locally; the full unit tests, assemble and lint ran in CI.

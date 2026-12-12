@@ -47,20 +47,32 @@ public class SwipeMathTest {
         assertEquals(Layout.DOWN, SwipeMath.pick(64, 5, noStraight, true));
     }
 
-    @Test public void theBandsBordersSitWhereTheDirectionsChange() {
+    @Test public void thePillsAreAllTheSameLength() {
+        boolean[][] cases = {ALL, {true, false, true}, {false, true, true}, {false, false, true}};
+        for (boolean[] active : cases) {
+            double[][] band = SwipeMath.bandSections(active);
+            double first = -1;
+            for (int slot = 0; slot < Layout.SLOTS; slot++) {
+                if (!active[slot]) { assertNull(band[slot]); continue; }
+                double length = drawn(band[slot]);
+                if (first < 0) first = length; else assertEquals(first, length, 1e-9);
+            }
+        }
         double[][] band = SwipeMath.bandSections(ALL);
         assertEquals(-90, band[Layout.UP][0], 0);
         assertEquals(90, band[Layout.DOWN][1], 0);
         assertEquals(band[Layout.UP][1], band[Layout.STRAIGHT][0], 0);
-        double border = Math.toRadians(band[Layout.UP][1]), r = SwipeMath.RADIUS;
-        double u = r * Math.cos(border) - SwipeMath.OFFSET, v = r * Math.sin(border);
-        assertEquals(-SwipeMath.TILT, SwipeMath.direction(u, v), 0.01);
-        // Just above the border on the band is up; just below is straight in.
-        assertEquals(Layout.UP, SwipeMath.pick(u, v - 3, ALL, true));
-        assertEquals(Layout.STRAIGHT, SwipeMath.pick(u, v + 3, ALL, true));
-        // Straight in gets a shorter piece of the band than up and down, but still room for its name.
-        double straight = Math.toRadians(band[Layout.STRAIGHT][1] - band[Layout.STRAIGHT][0]) * r;
-        assertTrue(straight > 60 && straight < 100);
+        assertEquals(-band[Layout.STRAIGHT][0], band[Layout.STRAIGHT][1], 1e-9); // straight in sits in the middle
+        // Each pill is long enough for a finger, about a third of the band.
+        double length = Math.toRadians(drawn(band[Layout.STRAIGHT])) * SwipeMath.RADIUS;
+        assertTrue(length > 75 && length < 95);
+    }
+
+    /** How long a pill is drawn, in degrees: clipped to the band, less half a gap at each inner border. */
+    private static double drawn(double[] section) {
+        double gap = SwipeMath.gapAngle();
+        double from = Math.max(-SwipeMath.SPAN, section[0] + gap), to = Math.min(SwipeMath.SPAN, section[1] - gap);
+        return to - from;
     }
 
     @Test public void theBandsEndsComeBackToTheEdge() {

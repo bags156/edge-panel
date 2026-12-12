@@ -3,7 +3,7 @@ package dev.bags156.edgepanel;
 /**
  * The shape of the swipe menu and which choice a swipe picks. The menu is a curved band, like
  * "(" on the right edge or ")" on the left: part of a ring whose center sits outside the screen,
- * split along its length into up to three sections (up, straight in, down). A swipe picks by the
+ * split along its length into up to three equal pills (up, straight in, down). A swipe picks by the
  * direction it heads from where it began, so it can go straight for a choice at an angle. Plain Java, so it can
  * be unit tested off the phone. Distances are in dp, measured inward from the edge and down from
  * where the swipe began.
@@ -27,6 +27,8 @@ final class SwipeMath {
     static final float DECIDE = 36, CANCEL_WITHIN = 24;
     /** It has to have moved at least this far in, too, so a slide along the edge doesn't count. */
     static final float INWARD = 6;
+    /** The space between the pills on the band. */
+    static final float GAP = 6;
 
     private SwipeMath() { }
 
@@ -65,28 +67,34 @@ final class SwipeMath {
     }
 
     /**
-     * The same sections drawn on the band, as angles around the ring's center: each border sits
-     * where a swipe in that direction crosses the band, so what's under the finger is what opens.
+     * How the band is shared out between the choices, as {start, end} angles around the ring's
+     * center for each slot (null for empty slots), in order up, straight in, down. Each border is
+     * the middle of a {@link #GAP}, and the pills either side of the gaps come out the same length.
+     * The first starts at -90 and the last ends at 90; the band itself stops at ±{@link #SPAN}.
+     * This is only how they're drawn: a swipe still picks by its direction ({@link #sections}).
      */
     static double[][] bandSections(boolean[] active) {
-        double[][] result = sections(active);
-        for (double[] section : result) {
-            if (section == null) continue;
-            if (section[0] > -90) section[0] = ringAngle(section[0]);
-            if (section[1] < 90) section[1] = ringAngle(section[1]);
+        double[][] result = new double[active.length][];
+        int[] order = {Layout.UP, Layout.STRAIGHT, Layout.DOWN};
+        int count = 0;
+        for (int slot : order) if (active[slot]) count++;
+        if (count == 0) return result;
+        double gap = gapAngle();
+        double piece = (2 * SPAN - (count - 1) * 2 * gap) / count;
+        int index = 0;
+        for (int slot : order) {
+            if (!active[slot]) continue;
+            double start = index == 0 ? -90 : -SPAN + index * (piece + 2 * gap) - gap;
+            double end = index == count - 1 ? 90 : -SPAN + (index + 1) * (piece + 2 * gap) - gap;
+            result[slot] = new double[] {start, end};
+            index++;
         }
         return result;
     }
 
-    /** Where a swipe in a direction (degrees) crosses the band's middle line, as an angle around the ring's center. */
-    static double ringAngle(double direction) {
-        double low = -SPAN, high = SPAN;
-        for (int i = 0; i < 60; i++) {
-            double middle = (low + high) / 2, radians = Math.toRadians(middle);
-            double seen = Math.toDegrees(Math.atan2(RADIUS * Math.sin(radians), RADIUS * Math.cos(radians) - OFFSET));
-            if (seen < direction) low = middle; else high = middle;
-        }
-        return (low + high) / 2;
+    /** Half a {@link #GAP}, as an angle around the ring's center in degrees. */
+    static double gapAngle() {
+        return Math.toDegrees(GAP / 2 / RADIUS);
     }
 
     /**

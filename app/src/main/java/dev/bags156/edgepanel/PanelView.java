@@ -74,7 +74,7 @@ final class PanelView {
         int accent = Style.accent(layout);
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
+        card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 10));
         GradientDrawable look = Style.shape(Style.background(layout), dp(c, 24));
         look.setStroke(Math.max(1, dp(c, 1)), Style.LINE);
         card.setBackground(look);
@@ -89,7 +89,7 @@ final class PanelView {
         if (folder == null) state.folder = -1;
         if (state.allApps) state.folder = -1;
 
-        // Header: a back arrow in a folder, the title or the page tabs, and close.
+        // Header: a back arrow in a folder, the title or the page tabs, then edit and close.
         LinearLayout top = new LinearLayout(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setMinimumHeight(dp(c, 44));
@@ -102,26 +102,32 @@ final class PanelView {
                     new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
             top.addView(title(c, folder.label), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         } else if (layout.pages.size() > 1) {
-            LinearLayout tabs = new LinearLayout(c);
-            tabs.setPadding(dp(c, 6), 0, dp(c, 2), 0);
-            for (int i = 0; i < layout.pages.size(); i++) {
-                final int index = i;
-                TextView tab = tab(c, layout.pages.get(i).name, i == state.page, accent);
-                tab.setOnClickListener(v -> host.showPage(index));
-                LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 32));
-                if (i > 0) at.setMarginStart(dp(c, 4));
-                tabs.addView(tab, at);
-            }
+            // The tabs get what's left of the header. If they don't fit they tighten up, and if
+            // there are still too many, the ones past the edge fade out rather than being cut off.
+            int room = cardWidth(c, layout, state, screenWidth) - dp(c, 12) - 2 * dp(c, CONTROL_WIDTH_DP);
+            LinearLayout tabs = tabRow(c, layout, state, host, accent, false);
+            if (widthOf(tabs) > room) tabs = tabRow(c, layout, state, host, accent, true);
             HorizontalScrollView scroll = new HorizontalScrollView(c);
             scroll.setHorizontalScrollBarEnabled(false);
+            scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
             scroll.addView(tabs);
+            if (widthOf(tabs) > room) {
+                scroll.setHorizontalFadingEdgeEnabled(true);
+                scroll.setFadingEdgeLength(dp(c, 28));
+                View showing = tabs.getChildAt(state.page);
+                // Keeps the page that's showing in view (scrollTo stops at either end).
+                scroll.post(() -> scroll.scrollTo(showing.getLeft() + showing.getWidth() / 2 - scroll.getWidth() / 2, 0));
+            }
             top.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         } else {
             TextView title = title(c, page.name);
             title.setPadding(dp(c, 14), 0, 0, 0);
             top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
-        top.addView(control(c, R.drawable.ic_close, "Close panel", host::close), new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
+        top.addView(control(c, R.drawable.ic_edit, "Edit panel", host::edit),
+                new LinearLayout.LayoutParams(dp(c, CONTROL_WIDTH_DP), dp(c, 44)));
+        top.addView(control(c, R.drawable.ic_close, "Close panel", host::close),
+                new LinearLayout.LayoutParams(dp(c, CONTROL_WIDTH_DP), dp(c, 44)));
         card.addView(top);
         View rule = new View(c);
         rule.setBackgroundColor(Style.RULE);
@@ -160,7 +166,7 @@ final class PanelView {
         }
         if (shown == 0) {
             TextView empty = Style.text(c, folder != null ? "This folder is empty."
-                    : "Nothing on " + page.name + " yet.\nTap Edit panel to add apps, widgets or contacts.", 14, Style.MUTED, false);
+                    : "Nothing on " + page.name + " yet.\nTap the pencil to add apps, widgets or contacts.", 14, Style.MUTED, false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(c, 18), dp(c, 22), dp(c, 18), dp(c, 22));
             card.addView(empty);
@@ -173,15 +179,6 @@ final class PanelView {
             scroll.addView(center);
             card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-
-        // The bottom row: an outlined pill in small capitals.
-        TextView edit = Style.caps(c, "Edit panel", 11.5f, Style.TEXT);
-        edit.setGravity(Gravity.CENTER);
-        edit.setBackground(Style.pressableOutline(c, dp(c, 22), Style.LINE));
-        edit.setOnClickListener(v -> host.edit());
-        LinearLayout.LayoutParams editAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 40));
-        editAt.setMargins(dp(c, 8), dp(c, 6), dp(c, 8), 0);
-        card.addView(edit, editAt);
         return card;
     }
 
@@ -218,11 +215,36 @@ final class PanelView {
         return title;
     }
 
+    /** The header's pencil and close buttons are this wide, in dp. */
+    private static final int CONTROL_WIDTH_DP = 38;
+
+    /** The page tabs in a row, or tighter ({@code compact}) when they wouldn't fit. */
+    private static LinearLayout tabRow(Context c, Layout layout, State state, Host host, int accent, boolean compact) {
+        LinearLayout tabs = new LinearLayout(c);
+        tabs.setPadding(dp(c, compact ? 4 : 6), 0, dp(c, 2), 0);
+        for (int i = 0; i < layout.pages.size(); i++) {
+            final int index = i;
+            TextView tab = tab(c, layout.pages.get(i).name, i == state.page, accent, compact);
+            tab.setOnClickListener(v -> host.showPage(index));
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 32));
+            if (i > 0) at.setMarginStart(dp(c, compact ? 0 : 2));
+            tabs.addView(tab, at);
+        }
+        return tabs;
+    }
+
+    private static int widthOf(View view) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        return view.getMeasuredWidth();
+    }
+
     /** A page tab: a small capital word; the showing one in the accent, outlined. */
-    private static TextView tab(Context c, String name, boolean on, int accent) {
-        TextView tab = Style.caps(c, name, 11, on ? accent : Style.MUTED);
+    private static TextView tab(Context c, String name, boolean on, int accent, boolean compact) {
+        TextView tab = Style.caps(c, name, compact ? 10 : 11, on ? accent : Style.MUTED);
+        tab.setLetterSpacing(compact ? 0.06f : 0.12f);
         tab.setGravity(Gravity.CENTER);
-        tab.setPadding(dp(c, 10), 0, dp(c, 10), 0);
+        tab.setPadding(dp(c, compact ? 6 : 8), 0, dp(c, compact ? 6 : 8), 0);
         tab.setSingleLine(true);
         GradientDrawable look = Style.shape(0, dp(c, 18));
         if (on) look.setStroke(Math.max(1, dp(c, 1)), accent);

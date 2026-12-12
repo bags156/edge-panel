@@ -184,7 +184,7 @@ final class SwipeMenu {
      * lean back.
      */
     private final class Notch extends View {
-        private static final float GAP = 6, LIFT = 9, GROW = 6; // dp
+        private static final float LIFT = 9, GROW = 6; // dp
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint spark = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -215,7 +215,7 @@ final class SwipeMenu {
             oy = originY - at[1];
             shiftIn = leanIn.value;
             shiftDown = leanDown.value;
-            double span = SwipeMath.SPAN, gap = Math.toDegrees(GAP / 2 / SwipeMath.RADIUS);
+            double span = SwipeMath.SPAN, gap = SwipeMath.gapAngle();
             int accent = Style.accent(layout);
             float leftFor = leaving ? (now - leftAt) / 1000f : 0f;
             // Draw the chosen pill last, so it sits on top as it pops out.
