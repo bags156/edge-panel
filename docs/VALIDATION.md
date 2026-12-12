@@ -191,3 +191,12 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   it opens: up to four app icons, up to three contact faces, widget apps' icons, an app's or tool's own icon, or a
   symbol for an empty page. Springs and picking are unchanged.
 - `SwipeMathTest` (8 tests) ran locally and in CI with the other unit tests, assemble and lint.
+
+## Pure black minimal — version 0.8.0
+
+- Chosen by Will: pure black minimal, with the menu sections showing just their names.
+- Swipe menu pills: black, 1 dp outline, the name in small capitals along the curve; the chosen pill's outline and
+  name in the accent; a single thin ring on release. Panel: thin outline, small-caps title and tabs, accent outline on
+  the showing tab, outlined Edit panel. Settings: outlined black cards, monochrome line icons, small-caps headings,
+  outlined primary buttons and fields, outlined preview.
+- Unit tests, assemble and lint passed in CI; emulator screenshots of settings, the panel and the menu mid-swipe.

@@ -10,15 +10,17 @@ import android.graphics.drawable.RippleDrawable;
 import android.widget.TextView;
 
 /**
- * One look for the panel and the settings, taken from Message Center's side panel: pure black,
- * a hairline edge, soft white text, pill-shaped chips and buttons, and one accent color you choose.
+ * One look for the panel, the swipe menu and the settings: pure black, thin outlines, small
+ * capital labels, white text, and one accent color you choose, used sparingly.
  */
 final class Style {
     static final int BLACK = 0xff000000, DARK = 0xff111318;
     /** Settings cards and sheets, and the menu color, as in Message Center's black theme. */
     static final int CARD = 0xff1c1c1e, SHEET = 0xff1c1c1e;
     static final int INK = 0xfff2f2f4, TEXT = 0xffd2d2d7, MUTED = 0xff98989f;
-    static final int EDGE = 0x33ffffff, RULE = 0x14ffffff, DANGER = 0xffff6b6b;
+    static final int EDGE = 0x33ffffff, RULE = 0x1affffff, DANGER = 0xffff6b6b;
+    /** Thin outlines around cards, pills and buttons. */
+    static final int LINE = 0x33ffffff;
 
     /** Accent choices: Message Center's blue first, then others. */
     static final String[][] ACCENTS = {
@@ -60,6 +62,28 @@ final class Style {
         shape.setShape(GradientDrawable.OVAL);
         shape.setColor(color);
         return shape;
+    }
+
+    /** A black rounded shape with a thin outline. */
+    static GradientDrawable outlined(Context context, float radius, int stroke) {
+        GradientDrawable shape = shape(BLACK, radius);
+        shape.setStroke(Math.max(1, dp(context, 1)), stroke);
+        return shape;
+    }
+
+    /** An outlined shape, transparent inside, that ripples when pressed. */
+    static Drawable pressableOutline(Context context, float radius, int stroke) {
+        GradientDrawable look = shape(0, radius);
+        look.setStroke(Math.max(1, dp(context, 1)), stroke);
+        return new RippleDrawable(ColorStateList.valueOf(0x22ffffff), look, shape(0xffffffff, radius));
+    }
+
+    /** Small capitals, spaced out: the labels throughout. */
+    static TextView caps(Context context, String value, float size, int color) {
+        TextView view = text(context, value, size, color, true);
+        view.setAllCaps(true);
+        view.setLetterSpacing(0.14f);
+        return view;
     }
 
     /** A rounded shape that ripples when pressed. A transparent fill keeps only the ripple. */
