@@ -1,11 +1,16 @@
 package dev.bags156.edgepanel;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
@@ -16,6 +21,8 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowManager;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -35,8 +42,10 @@ final class SwipeMenu {
     private final boolean[] active = new boolean[Layout.SLOTS];
     private final double[][] sections;
     private final String[] labels = new String[Layout.SLOTS];
-    private final Drawable[] icons = new Drawable[Layout.SLOTS];
-    private final boolean[] tinted = new boolean[Layout.SLOTS];
+    /** What each section shows: a few real icons or photos from what it opens, or one tinted symbol. */
+    private final Drawable[][] art = new Drawable[Layout.SLOTS][];
+    private final int[] artStyle = new int[Layout.SLOTS];
+    private static final int SYMBOL = 0, SINGLE = 1, GRID = 2, FACES = 3;
     private final Notch notch;
     private int slot = SwipeMath.NONE;
     private boolean wentOut, leaving;
@@ -76,7 +85,7 @@ final class SwipeMenu {
      * @param originY where the swipe began, in screen pixels; moved so the whole menu fits on screen
      */
     SwipeMenu(Context context, WindowManager windows, Layout layout, boolean onRight, float originY, int screenWidth,
-              int screenHeight, int safeTop, int safeBottom, Map<String, Drawable> iconCache) {
+              int screenHeight, int safeTop, int safeBottom, Map<String, Drawable> iconCache, PanelView.Host host) {
         this.context = context;
         this.windows = windows;
         this.layout = layout;
@@ -93,9 +102,7 @@ final class SwipeMenu {
             active[i] = !choice.isNone();
             if (!active[i]) continue;
             labels[i] = label(context, layout, choice);
-            icons[i] = picture(choice, iconCache);
-            tinted[i] = icons[i] == null;
-            if (tinted[i]) icons[i] = context.getDrawable(symbol(layout, choice)).mutate();
+            artFor(i, choice, iconCache, host);
             // The middle unfurls first, then up, then down, like a fan opening.
             appearAt[i] = now + (i == Layout.STRAIGHT ? 0 : i == Layout.UP ? 45 : 90);
         }
@@ -174,31 +181,36 @@ final class SwipeMenu {
     int slot() { return slot; }
 
     /**
-     * The drawing: a curved band, "(" on the right edge or ")" on the left, in separate solid
-     * sections with small gaps. Sections unfurl one after another with a bounce, the one being
-     * chosen springs out with a glow while its icon hops and wobbles, and the rest lean back.
+     * The drawing: a curve of rounded pills, "(" on the right edge or ")" on the left, one per
+     * choice. Each has a little depth (a soft shadow, a gentle gradient, a light top edge) and shows
+     * a preview of what it opens. The pills unfurl one after another with a bounce, the one being
+     * chosen springs out glowing in the accent while its picture hops and wobbles, and the rest
+     * lean back.
      */
     private final class Notch extends View {
-        private static final float GAP = 4, LIFT = 8, GROW = 6, ROUND = 7; // dp
+        private static final float GAP = 6, LIFT = 9, GROW = 6; // dp
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint soft = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint spark = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Path piece = new Path();
+        private final RectF box = new RectF();
         private final int[] at = new int[2];
         private float edgeX, oy, across, along, shiftIn, shiftDown;
 
         Notch(Context context) {
             super(context);
-            android.graphics.CornerPathEffect corners = new android.graphics.CornerPathEffect(dp(ROUND));
-            fill.setPathEffect(corners);
-            rim.setPathEffect(corners);
-            rim.setStyle(Paint.Style.STROKE);
-            rim.setStrokeWidth(Math.max(1, dp(1)));
-            spark.setStyle(Paint.Style.FILL);
-            text.setTextSize(dp(12));
+            edge.setStyle(Paint.Style.STROKE);
+            edge.setStrokeWidth(Math.max(1, dp(1)));
+            soft.setStyle(Paint.Style.STROKE);
+            soft.setStrokeJoin(Paint.Join.ROUND);
+            ring.setStyle(Paint.Style.STROKE);
+            text.setTextSize(dp(11.5f));
             text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             text.setTextAlign(Paint.Align.CENTER);
+            text.setLetterSpacing(0.01f);
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -212,10 +224,10 @@ final class SwipeMenu {
             oy = originY - at[1];
             shiftIn = leanIn.value;
             shiftDown = leanDown.value;
-            double span = SwipeMath.SPAN, gap = Math.toDegrees(GAP / SwipeMath.RADIUS) / 2;
+            double span = SwipeMath.SPAN, gap = Math.toDegrees(GAP / 2 / SwipeMath.RADIUS);
             int accent = Style.accent(layout);
             float leftFor = leaving ? (now - leftAt) / 1000f : 0f;
-            // Draw the chosen section last, so it sits on top as it pops out.
+            // Draw the chosen pill last, so it sits on top as it pops out.
             for (int pass = 0; pass < 2; pass++) {
                 for (int i = 0; i < Layout.SLOTS; i++) {
                     int chosen = leaving ? plucked : slot;
@@ -227,48 +239,105 @@ final class SwipeMenu {
                     float pop = lift[i].value;
                     float fade = leaving && i == plucked ? Math.max(0f, 1f - leftFor / 0.22f) : 1f;
                     if (fade <= 0f) continue;
-                    double from = Math.max(-span, sections[i][0] + (sections[i][0] <= -90 ? 0 : gap));
-                    double to = Math.min(span, sections[i][1] - (sections[i][1] >= 90 ? 0 : gap));
+                    double from = Math.max(-span, sections[i][0] + gap), to = Math.min(span, sections[i][1] - gap);
                     double middleLine = SwipeMath.RADIUS + LIFT * pop;
                     double half = SwipeMath.THICKNESS / 2 + GROW / 2 * Math.max(-0.5f, pop);
-                    section(from, to, middleLine, half, from <= -span, to >= span);
+                    pill(from, to, middleLine, half);
+                    piece.computeBounds(box, true);
                     float on = Math.max(0f, Math.min(1f, pop));
-                    // A soft shadow under each section; the chosen one glows in the accent instead.
-                    int glow = on > 0.05f ? (accent & 0x00ffffff) | (Math.round(0x99 * on * fade) << 24) : 0x55000000;
-                    fill.setShadowLayer(dp(on > 0.05f ? 16 : 9), 0, on > 0.05f ? 0 : dp(3), glow);
-                    fill.setColor(blend(0xff2a2a2e, accent, on));
+
+                    // Depth: a soft shadow below, or an accent glow around the chosen one.
+                    int shadowColor = on > 0.05f ? accent : 0xff000000;
+                    for (int k = 5; k >= 1; k--) {
+                        soft.setStrokeWidth(dp(3.2f * k));
+                        soft.setColor(shadowColor);
+                        soft.setAlpha(Math.round((on > 0.05f ? 0x16 * on : 0x10) * fade));
+                        canvas.save();
+                        if (on <= 0.05f) canvas.translate(0, dp(2));
+                        canvas.drawPath(piece, soft);
+                        canvas.restore();
+                    }
+                    // The pill: a gentle top-to-bottom gradient, lighter in the accent when chosen.
+                    int top = blend(0xff3a3a40, Style.mix(accent, 0xffffffff, 0.28f, 0xff), on);
+                    int bottom = blend(0xff1f1f23, accent, on);
+                    fill.setShader(new LinearGradient(0, box.top, 0, box.bottom, top, bottom, Shader.TileMode.CLAMP));
                     fill.setAlpha(Math.round(255 * fade));
                     canvas.drawPath(piece, fill);
-                    rim.setColor(on > 0.5f ? Style.mix(accent, 0xffffffff, 0.45f, 0xff) : 0x66ffffff);
-                    rim.setAlpha(Math.round(rim.getAlpha() * fade));
-                    canvas.drawPath(piece, rim);
+                    fill.setShader(null);
+                    // A fine light edge, brightest at the top, like light catching it.
+                    edge.setShader(new LinearGradient(0, box.top, 0, box.bottom, on > 0.5f ? 0x99ffffff : 0x40ffffff,
+                            on > 0.5f ? 0x26ffffff : 0x0dffffff, Shader.TileMode.CLAMP));
+                    edge.setAlpha(Math.round(255 * fade));
+                    canvas.drawPath(piece, edge);
+                    edge.setShader(null);
 
-                    // The icon and name, in the middle of the section. The chosen icon hops up a
+                    // The picture and name, in the middle of the pill. The chosen picture hops up a
                     // little and wobbles as its spring settles.
-                    double middle = (Math.max(-span, sections[i][0]) + Math.min(span, sections[i][1])) / 2;
+                    double middle = (from + to) / 2;
                     float cx = px(middle, middleLine), cy = py(middle, middleLine);
                     int alpha = Math.round(255 * fade * Math.min(1f, Math.max(0f, (shown - 0.5f) / 0.5f)));
-                    int size = dp(tinted[i] ? 24 : 28);
-                    float hop = 1f + 0.22f * Math.max(0f, pop);
-                    float wobble = Math.max(-14f, Math.min(14f, -lift[i].velocity * 0.9f));
+                    float hop = 1f + 0.18f * Math.max(0f, pop);
+                    float wobble = Math.max(-12f, Math.min(12f, -lift[i].velocity * 0.8f));
                     canvas.save();
-                    canvas.rotate(onRight ? wobble : -wobble, cx, cy - size / 2f);
-                    canvas.scale(hop, hop, cx, cy);
-                    Drawable icon = icons[i];
-                    icon.setBounds(Math.round(cx - size / 2f), Math.round(cy - size + dp(3)), Math.round(cx + size / 2f), Math.round(cy + dp(3)));
-                    if (tinted[i]) icon.setTint(on > 0.5f ? Style.BLACK : Style.INK);
-                    icon.setAlpha(alpha);
-                    icon.draw(canvas);
+                    canvas.rotate(onRight ? wobble : -wobble, cx, cy - dp(8));
+                    canvas.scale(hop, hop, cx, cy - dp(6));
+                    drawArt(canvas, i, cx, cy - dp(7), alpha, on > 0.5f, blend(0xff2a2a2f, accent, on));
                     canvas.restore();
-                    text.setColor(on > 0.5f ? Style.BLACK : Style.INK);
+                    text.setColor(on > 0.5f ? 0xff141414 : 0xf0ffffff);
                     text.setAlpha(alpha);
-                    CharSequence name = TextUtils.ellipsize(labels[i], text, dp(SwipeMath.THICKNESS - 8), TextUtils.TruncateAt.END);
-                    canvas.drawText(name, 0, name.length(), cx, cy + dp(18), text);
+                    CharSequence name = TextUtils.ellipsize(labels[i], text, dp(SwipeMath.THICKNESS - 6), TextUtils.TruncateAt.END);
+                    canvas.drawText(name, 0, name.length(), cx, cy + dp(19), text);
 
                     if (leaving && i == plucked) sparks(canvas, cx, cy - dp(6), leftFor, accent);
                 }
             }
             if (moving || (leaving && leftFor < 0.3f)) postInvalidateOnAnimation();
+        }
+
+        /** A section's picture, centred on (cx, cy): one icon, a 2 x 2 cluster, or overlapping faces. */
+        private void drawArt(Canvas canvas, int i, float cx, float cy, int alpha, boolean on, int behind) {
+            Drawable[] pictures = art[i];
+            switch (artStyle[i]) {
+                case SYMBOL: {
+                    int size = dp(24);
+                    Drawable symbol = pictures[0];
+                    symbol.setTint(on ? 0xff141414 : 0xf0ffffff);
+                    place(canvas, symbol, cx, cy, size, alpha);
+                    break;
+                }
+                case SINGLE:
+                    place(canvas, pictures[0], cx, cy, dp(30), alpha);
+                    break;
+                case GRID: {
+                    int size = dp(14), step = dp(16);
+                    for (int k = 0; k < pictures.length; k++) {
+                        float x = cx + (k % 2 == 0 ? -step / 2f : step / 2f), y = cy + (k / 2 == 0 ? -step / 2f : step / 2f);
+                        if (pictures.length == 2) y = cy;
+                        if (pictures.length == 3 && k == 2) x = cx;
+                        place(canvas, pictures[k], x, y, size, alpha);
+                    }
+                    break;
+                }
+                default: { // faces, overlapping left to right with a ring in the pill's colour
+                    int size = dp(22), step = dp(13);
+                    float start = cx - step * (pictures.length - 1) / 2f;
+                    ring.setStrokeWidth(dp(2));
+                    ring.setColor(behind);
+                    ring.setAlpha(alpha);
+                    for (int k = pictures.length - 1; k >= 0; k--) {
+                        float x = start + step * k;
+                        place(canvas, pictures[k], x, cy, size, alpha);
+                        canvas.drawCircle(x, cy, size / 2f + dp(1), ring);
+                    }
+                    break;
+                }
+            }
+        }
+
+        private void place(Canvas canvas, Drawable picture, float cx, float cy, int size, int alpha) {
+            picture.setBounds(Math.round(cx - size / 2f), Math.round(cy - size / 2f), Math.round(cx + size / 2f), Math.round(cy + size / 2f));
+            picture.setAlpha(alpha);
+            picture.draw(canvas);
         }
 
         /** Moves every spring on; returns whether anything is still moving. */
@@ -278,7 +347,7 @@ final class SwipeMenu {
                 if (!active[i]) continue;
                 if (!leaving && now >= appearAt[i]) appear[i].target = 1f;
                 if (!leaving) {
-                    // The chosen section pops out; the others lean back a touch to make room.
+                    // The chosen pill pops out; the others lean back a touch to make room.
                     lift[i].target = i == slot ? 1f : slot >= 0 ? -0.35f : 0f;
                 }
                 if (now < appearAt[i]) moving = true;
@@ -297,7 +366,7 @@ final class SwipeMenu {
             return moving;
         }
 
-        /** A ring and a few dots bursting out of the chosen section as it opens. */
+        /** A ring and a few dots bursting out of the chosen pill as it opens. */
         private void sparks(Canvas canvas, float cx, float cy, float seconds, int accent) {
             float t = Math.min(1f, seconds / 0.28f), ease = 1f - (1f - t) * (1f - t);
             int alpha = Math.round(230 * (1f - t));
@@ -317,31 +386,34 @@ final class SwipeMenu {
         }
 
         /**
-         * One section of the band between two angles: its outer curve, its far end, the inner curve
-         * back, and its near end. The band's own ends are round; ends between sections are straight.
+         * A pill along the ring between two angles: round at both ends, so its straight part runs
+         * from half its thickness after {@code from} to half its thickness before {@code to}.
          */
-        private void section(double from, double to, double middleLine, double half, boolean roundStart, boolean roundEnd) {
+        private void pill(double from, double to, double middleLine, double half) {
             piece.reset();
+            double capAngle = Math.toDegrees(half / middleLine);
+            double start = from + capAngle, end = to - capAngle;
+            if (end < start) start = end = (from + to) / 2;
             double outer = middleLine + half, inner = middleLine - half;
-            piece.moveTo(px(from, outer), py(from, outer));
-            for (double a = from; a < to; a += 1.5) piece.lineTo(px(a, outer), py(a, outer));
-            piece.lineTo(px(to, outer), py(to, outer));
-            if (roundEnd) cap(to, middleLine, half, true); else piece.lineTo(px(to, inner), py(to, inner));
-            for (double a = to; a > from; a -= 1.5) piece.lineTo(px(a, inner), py(a, inner));
-            piece.lineTo(px(from, inner), py(from, inner));
-            if (roundStart) cap(from, middleLine, half, false);
+            piece.moveTo(px(start, outer), py(start, outer));
+            for (double a = start; a < end; a += 1.5) piece.lineTo(px(a, outer), py(a, outer));
+            piece.lineTo(px(end, outer), py(end, outer));
+            cap(end, middleLine, half, true);
+            for (double a = end; a > start; a -= 1.5) piece.lineTo(px(a, inner), py(a, inner));
+            piece.lineTo(px(start, inner), py(start, inner));
+            cap(start, middleLine, half, false);
             piece.close();
         }
 
-        /** A round end, from one curve to the other around the end of the middle line. */
+        /** A round end, from one side of the pill to the other around the end of its middle line. */
         private void cap(double angle, double middleLine, double half, boolean bottom) {
             double radians = Math.toRadians(angle);
             double cu = middleLine * Math.cos(radians) - SwipeMath.OFFSET, cv = middleLine * Math.sin(radians);
             double ru = Math.cos(radians), rv = Math.sin(radians);   // outward from the ring's center
             double tu = -Math.sin(radians), tv = Math.cos(radians);  // along the band, downward
             if (!bottom) { tu = -tu; tv = -tv; }
-            for (int k = 0; k <= 12; k++) {
-                double t = Math.PI * (bottom ? k : 12 - k) / 12;
+            for (int k = 0; k <= 16; k++) {
+                double t = Math.PI * (bottom ? k : 16 - k) / 16;
                 piece.lineTo(x(cu + half * (Math.cos(t) * ru + Math.sin(t) * tu)), y(cv + half * (Math.cos(t) * rv + Math.sin(t) * tv)));
             }
         }
@@ -406,21 +478,53 @@ final class SwipeMenu {
         return R.drawable.ic_apps;
     }
 
-    /** An app's own icon, or a quick tool's; null for the ones drawn as a tinted symbol. */
-    private Drawable picture(Layout.Choice choice, Map<String, Drawable> iconCache) {
+    /**
+     * Picks what a section shows: for a page, up to four of its apps (or up to three of its
+     * contacts' faces, on a page of contacts); an app's own icon; a quick tool's symbol; or, with
+     * nothing to show, a symbol for what kind of page it is.
+     */
+    private void artFor(int slot, Layout.Choice choice, Map<String, Drawable> iconCache, PanelView.Host host) {
+        List<Drawable> found = new ArrayList<>();
+        int style = SYMBOL;
         if (Layout.Choice.APP.equals(choice.type)) {
             ActivityInfo info = AppCatalog.resolve(context.getPackageManager(), choice.component);
-            Drawable icon = info == null ? null : PanelView.appIcon(context, info, iconCache);
-            if (icon == null) return null;
-            // A copy, so fading it here doesn't fade the same icon in the panel.
-            Drawable.ConstantState state = icon.getConstantState();
-            return state != null ? state.newDrawable().mutate() : icon;
-        }
-        if (Layout.Choice.TOOL.equals(choice.type)) {
+            if (info != null) { found.add(copy(PanelView.appIcon(context, info, iconCache))); style = SINGLE; }
+        } else if (Layout.Choice.TOOL.equals(choice.type)) {
             Tools.Tool tool = Tools.find(choice.tool);
-            return tool == null ? null : Icons.symbol(context, tool.symbol, dp(30));
+            if (tool != null) { found.add(Icons.symbol(context, tool.symbol, dp(28))); style = SINGLE; }
+        } else if (Layout.Choice.PAGE.equals(choice.type) && layout.pageIndex(choice.page) >= 0) {
+            Layout.Page page = layout.pages.get(layout.pageIndex(choice.page));
+            int contacts = 0;
+            for (Layout.Item item : page.items) if (Layout.Item.CONTACT.equals(item.type)) contacts++;
+            boolean faces = contacts > 0 && contacts * 2 >= page.items.size();
+            for (Layout.Item item : page.items) {
+                if (found.size() >= (faces ? 3 : 4)) break;
+                if (faces && !Layout.Item.CONTACT.equals(item.type)) continue;
+                Drawable picture = null;
+                if (Layout.Item.WIDGET.equals(item.type) && item.provider != null) {
+                    ComponentName provider = ComponentName.unflattenFromString(item.provider);
+                    try { if (provider != null) picture = context.getPackageManager().getApplicationIcon(provider.getPackageName()); }
+                    catch (PackageManager.NameNotFoundException ignored) { }
+                } else {
+                    try {
+                        PanelView.Visual visual = PanelView.visual(context, layout, item, host, iconCache);
+                        if (visual != null) picture = copy(visual.icon);
+                    } catch (RuntimeException ignored) { }
+                }
+                if (picture != null) found.add(picture);
+            }
+            if (!found.isEmpty()) style = faces ? FACES : found.size() == 1 ? SINGLE : GRID;
         }
-        return null;
+        if (style == SYMBOL) found.add(context.getDrawable(symbol(layout, choice)).mutate());
+        art[slot] = found.toArray(new Drawable[0]);
+        artStyle[slot] = style;
+    }
+
+    /** A copy, so fading a picture here doesn't fade the same one in the panel. */
+    private static Drawable copy(Drawable picture) {
+        if (picture == null) return null;
+        Drawable.ConstantState state = picture.getConstantState();
+        return state != null ? state.newDrawable().mutate() : picture;
     }
 
     private float density() { return context.getResources().getDisplayMetrics().density; }

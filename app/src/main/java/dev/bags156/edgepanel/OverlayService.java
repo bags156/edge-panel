@@ -439,7 +439,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         Point size = screen();
         Rect safe = safeInsets();
         try {
-            menu = new SwipeMenu(ui(), windows, layout, onRight, downY, size.x, size.y, safe.top, safe.bottom, iconCache);
+            menu = new SwipeMenu(ui(), windows, layout, onRight, downY, size.x, size.y, safe.top, safe.bottom, iconCache, this);
             menu.show();
             if (layout.haptics) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             menu.track(event.getRawX(), event.getRawY(), from);
