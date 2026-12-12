@@ -277,3 +277,8 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   front. An invisible window's input is NOT_VISIBLE, which Android doesn't count as covering another app.
 - Emulator: Chrome chosen, Accessibility on via `settings`. `input-in-chrome.txt` and `input-at-home.txt` give the
   handle window's inputConfig in each state.
+- Going home has to count as leaving: the launcher usually has no Launcher-category entry, so without a `<queries>`
+  entry for the HOME category its activity couldn't be looked up and the handle stayed hidden on the home screen.
+  The manifest now queries HOME. (The emulator run before that fix showed exactly this.)
+- The screenshot script's `tap_text` now ignores case: buttons have been in capitals since 0.8.0, so "Save" stopped
+  matching and the choose and import saves hadn't been exercised since.
