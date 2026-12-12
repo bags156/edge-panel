@@ -127,6 +127,15 @@ shoot 10c-fast-swipe 2
 adb shell input tap $((W / 5)) $((H / 4))
 shoot 10d-tap-away 2
 adb shell input keyevent KEYCODE_HOME; sleep 2
+# Swiping sideways across the panel turns the page: left to Widgets, then right back to Apps.
+adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+adb shell input swipe $((W * 75 / 100)) $((H * 45 / 100)) $((W * 40 / 100)) $((H * 45 / 100)) 200
+shoot 10e-swiped-left 2
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10e-ui.txt" || true
+adb shell input swipe $((W * 45 / 100)) $((H * 45 / 100)) $((W * 80 / 100)) $((H * 45 / 100)) 200
+shoot 10f-swiped-right 2
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10f-ui.txt" || true
+adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # The swipe menu: swipe in, hold, drag to a bubble, let go. Bubbles sit 112 dp from where the swipe
 # began; up and down are 55 degrees off straight in.

@@ -14,6 +14,7 @@ This is an independent implementation; it contains no Panels source code or asse
   Apps, up opens Widgets, and down opens Contacts. Each direction can instead open any page, every app A to Z,
   one app, or a quick tool. A tap opens straight in; going back to where the swipe began cancels.
 - A floating black card that slides out beside the handle, with page tabs, a pencil to edit it, and your items.
+  Swipe left or right across a page to move to the next or previous one, or tap its tab.
   A tap outside, Back, or the close button dismisses it; the outside tap never reaches the app underneath.
 - One accent color you choose (nine presets or any hex color) for the handle, the chosen tab and the button.
 - Pages, each holding:

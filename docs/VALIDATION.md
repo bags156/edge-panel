@@ -219,3 +219,12 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   the stage fitted to it up to 340/290/280 dp, with a fade when cut off.
 - App icon: adaptive icon (black background, three-pill foreground, monochrome layer) replacing `ic_panel`.
 - `SwipeMathTest` (8) ran locally; the full unit tests, assemble and lint ran in CI.
+
+## Swiping between pages — version 0.9.0
+
+- `PanelView.Card` intercepts a sideways drag that starts on the page (below the header): more than the touch slop
+  and at least 1.5 times as sideways as up or down. The page follows the finger (resisting at the first and last
+  page); let go past 56 dp or flicked, it turns, otherwise it springs back. Tab taps and turns set `State.slide`, and
+  the new page slides in from that side. Off in folders, the A to Z list and with the brightness slider open.
+- Emulator: `10e-swiped-left` and `10f-swiped-right`, with UI dumps `10e-ui.txt` and `10f-ui.txt` showing which tab is
+  "showing".

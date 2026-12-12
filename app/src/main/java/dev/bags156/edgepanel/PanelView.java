@@ -7,8 +7,14 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
@@ -44,6 +50,8 @@ final class PanelView {
     static final class State {
         int page, folder = -1;
         boolean allApps, brightness;
+        /** Which side the next page slides in from: 1 the right, -1 the left, 0 no slide. */
+        int slide;
     }
 
     static int cellWidth(Context c, Layout layout, int screenWidth) {
@@ -72,12 +80,13 @@ final class PanelView {
     static LinearLayout build(Context c, Layout layout, State state, int screenWidth, int maxGridHeight,
                               Host host, Map<String, Drawable> icons) {
         int accent = Style.accent(layout);
-        LinearLayout card = new LinearLayout(c);
+        Card card = new Card(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 10));
         GradientDrawable look = Style.shape(Style.background(layout), dp(c, 24));
         look.setStroke(Math.max(1, dp(c, 1)), Style.LINE);
         card.setBackground(look);
+        card.setClipToOutline(true); // a page sliding in or out stays inside the rounded card
         card.setClickable(true); // taps between icons stay in the panel instead of closing it
         card.setFocusable(View.NOT_FOCUSABLE);
         card.setDefaultFocusHighlightEnabled(false);
@@ -164,12 +173,14 @@ final class PanelView {
             grid.addView(view, params);
             shown++;
         }
+        View body;
         if (shown == 0) {
             TextView empty = Style.text(c, folder != null ? "This folder is empty."
                     : "Nothing on " + page.name + " yet.\nTap the pencil to add apps, widgets or contacts.", 14, Style.MUTED, false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(c, 18), dp(c, 22), dp(c, 18), dp(c, 22));
             card.addView(empty);
+            body = empty;
         } else {
             ScrollView scroll = new MaxHeightScrollView(c, maxGridHeight);
             scroll.setVerticalScrollBarEnabled(false);
@@ -178,6 +189,22 @@ final class PanelView {
                     ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
             scroll.addView(center);
             card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            body = scroll;
+        }
+
+        // Swipe sideways across a page to turn to the next one or back; not in a folder, every app
+        // A to Z, or with the brightness slider open (that slider is swiped sideways itself).
+        if (folder == null && !state.allApps && !state.brightness && layout.pages.size() > 1) {
+            final int at = state.page;
+            Runnable previous = at > 0 ? () -> { state.slide = -1; host.showPage(at - 1); } : null;
+            Runnable next = at < layout.pages.size() - 1 ? () -> { state.slide = 1; host.showPage(at + 1); } : null;
+            card.pages(body, previous, next);
+        }
+        if (state.slide != 0) {
+            body.setTranslationX(state.slide * dp(c, 64));
+            body.setAlpha(0f);
+            body.animate().translationX(0).alpha(1f).setDuration(220).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            state.slide = 0;
         }
         return card;
     }
@@ -225,7 +252,10 @@ final class PanelView {
         for (int i = 0; i < layout.pages.size(); i++) {
             final int index = i;
             TextView tab = tab(c, layout.pages.get(i).name, i == state.page, accent, compact);
-            tab.setOnClickListener(v -> host.showPage(index));
+            tab.setOnClickListener(v -> {
+                state.slide = Integer.compare(index, state.page);
+                host.showPage(index);
+            });
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 32));
             if (i > 0) at.setMarginStart(dp(c, compact ? 0 : 2));
             tabs.addView(tab, at);
@@ -364,6 +394,114 @@ final class PanelView {
     }
 
     private static int dp(Context c, float value) { return Style.dp(c, value); }
+
+    /**
+     * The card. A sideways swipe across it drags the page along under your finger and, let go far
+     * enough or flicked, turns to the next page (swiping left) or the one before (swiping right).
+     * At the first or last page it gives a little and springs back.
+     */
+    static final class Card extends LinearLayout {
+        private final int slop, turnAt, flingAt;
+        private View body;
+        private Runnable previous, next;
+        private float downX, downY;
+        private boolean watching, swiping;
+        private VelocityTracker velocity;
+
+        Card(Context context) {
+            super(context);
+            ViewConfiguration config = ViewConfiguration.get(context);
+            slop = config.getScaledTouchSlop();
+            turnAt = Style.dp(context, 56);
+            flingAt = config.getScaledMinimumFlingVelocity() * 4;
+        }
+
+        /** What follows the finger, and what a swipe each way does (null where there's no page that way). */
+        void pages(View body, Runnable previous, Runnable next) {
+            this.body = body;
+            this.previous = previous;
+            this.next = next;
+        }
+
+        private boolean turns() { return body != null && (previous != null || next != null); }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            // Taps, long presses and scrolling up and down still reach the icons and widgets.
+            return turns() && watch(event);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            // A swipe that starts between icons lands here rather than on a child.
+            if (turns() && (watch(event) || swiping)) return true;
+            return super.onTouchEvent(event);
+        }
+
+        /** Follows one touch; true once it has turned into a sideways swipe. */
+        private boolean watch(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = event.getRawX();
+                    downY = event.getRawY();
+                    swiping = false;
+                    // Only from the page itself: the header's tabs scroll sideways on their own.
+                    watching = event.getY() >= body.getTop();
+                    if (velocity != null) velocity.recycle();
+                    velocity = VelocityTracker.obtain();
+                    velocity.addMovement(event);
+                    return false;
+                case MotionEvent.ACTION_MOVE: {
+                    if (!watching) return false;
+                    if (velocity != null) velocity.addMovement(event);
+                    float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
+                    if (!swiping && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        swiping = true;
+                        downX += Math.signum(dx) * slop; // start following from here, without a jump
+                        body.animate().cancel();
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if (swiping) follow(event.getRawX() - downX);
+                    return swiping;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    boolean was = swiping;
+                    swiping = false;
+                    float speed = 0;
+                    if (velocity != null) {
+                        velocity.addMovement(event);
+                        velocity.computeCurrentVelocity(1000);
+                        speed = velocity.getXVelocity();
+                        velocity.recycle();
+                        velocity = null;
+                    }
+                    if (was) settle(event.getRawX() - downX, speed, event.getActionMasked() == MotionEvent.ACTION_UP);
+                    return was;
+                }
+                default:
+                    return swiping;
+            }
+        }
+
+        private void follow(float dx) {
+            boolean open = dx < 0 ? next != null : previous != null;
+            float shift = dx * (open ? 0.9f : 0.22f);
+            body.setTranslationX(shift);
+            body.setAlpha(1f - Math.min(0.5f, Math.abs(shift) / Math.max(1, getWidth())));
+        }
+
+        private void settle(float dx, float speed, boolean letGo) {
+            Runnable turn = null;
+            if (letGo && (Math.abs(dx) > turnAt || (Math.abs(speed) > flingAt && Math.signum(speed) == Math.signum(dx)))) {
+                turn = dx < 0 ? next : previous;
+            }
+            if (turn != null) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                post(turn); // the page is rebuilt, so not in the middle of handling this touch
+            } else {
+                body.animate().translationX(0).alpha(1f).setDuration(260).setInterpolator(new OvershootInterpolator(1.4f)).start();
+            }
+        }
+    }
 
     /** A scroll view that grows with its content up to a limit, then scrolls. */
     static final class MaxHeightScrollView extends ScrollView {
