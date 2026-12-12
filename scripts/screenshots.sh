@@ -191,9 +191,9 @@ tap_text "Save"; sleep 2
 shoot 26-hide-in-apps 1
 adb shell monkey -p com.android.chrome -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 5
 shoot 26b-in-chrome 0
-adb shell dumpsys input | grep -A6 "name='Edge Panel handle'" | grep -o "inputConfig=[A-Z_|]*\|name='[^']*'" > "$OUT/input-in-chrome.txt" || true
+adb shell dumpsys input | grep -o "Edge Panel handle', id=[0-9]*, displayId=[0-9]*, inputConfig=[A-Z_ |]*" > "$OUT/input-in-chrome.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 3
-adb shell dumpsys input | grep -A6 "name='Edge Panel handle'" | grep -o "inputConfig=[A-Z_|]*\|name='[^']*'" > "$OUT/input-at-home.txt" || true
+adb shell dumpsys input | grep -o "Edge Panel handle', id=[0-9]*, displayId=[0-9]*, inputConfig=[A-Z_ |]*" > "$OUT/input-at-home.txt" || true
 adb shell dumpsys input | grep -B2 -A8 "Edge Panel handle" | head -40 > "$OUT/input-raw.txt" || true
 
 # The preview's Tools page and a folder, in the new color.
