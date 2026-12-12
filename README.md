@@ -10,7 +10,8 @@ This is an independent implementation; it contains no Panels source code or asse
   to open the panel at Apps; hold the handle and drag to move it.
 - A floating black card that slides out beside the handle, with page tabs, a pencil to edit it, and your items.
   Swipe left or right across a page to move to the next or previous one, or tap its tab.
-  A tap outside, Back, or the close button dismisses it; the outside tap never reaches the app underneath.
+  A tap outside or Back dismisses it, and so does opening anything from it, widgets included; the outside tap
+  never reaches the app underneath.
 - One accent color you choose (nine presets or any hex color) for the handle, the chosen tab and the button.
 - Pages, each holding:
   - **Apps**, opened normally or in a pop-up window (long-press an app to open it the other way).

@@ -159,6 +159,10 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input tap $((W - 12)) $((H / 2)); sleep 2
 adb shell input swipe $((W * 75 / 100)) $((H * 45 / 100)) $((W * 40 / 100)) $((H * 45 / 100)) 200
 shoot 23-panel-widgets 3
+# Tapping the widget opens its app, and the panel closes as it does for an app icon.
+tap_text "$(date +%B)"   # the widget's month heading opens Calendar
+shoot 23b-widget-tapped 3
+adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-after-widget-tap.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # The preview's Tools page and a folder, in the new color.

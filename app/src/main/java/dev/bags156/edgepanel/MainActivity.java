@@ -545,7 +545,6 @@ public final class MainActivity extends Activity {
                 if (Layout.Item.FOLDER.equals(item.type)) { stageState.folder = index; refreshStage(); }
                 else toast(preview);
             }
-            @Override public void close() { toast(preview); }
             @Override public void edit() { if (screen != PAGE) { pageIndex = stageState.page; screen = PAGE; render(); } }
             @Override public void showPage(int index) { stageState.page = index; stageState.folder = -1; refreshStage(); }
             @Override public void openFolder(int index) { stageState.folder = index; refreshStage(); }
@@ -610,7 +609,6 @@ public final class MainActivity extends Activity {
         }
         PanelView.Host labels = new PanelView.Host() {
             @Override public void activate(Layout.Item item, int index, boolean alternate) { }
-            @Override public void close() { }
             @Override public void edit() { }
             @Override public void showPage(int page) { }
             @Override public void openFolder(int index) { }

@@ -20,6 +20,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.IntentSender;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -45,6 +46,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.Pair;
 import android.util.SizeF;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
@@ -58,6 +60,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RemoteViews;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -576,7 +579,6 @@ public final class OverlayService extends Service implements PanelView.Host {
 
     // ---- What the panel's taps do -------------------------------------------------------------
 
-    @Override public void close() { closePanel(); }
 
     /** Opens settings at the page that's showing, so what you add lands there. */
     @Override public void edit() {
@@ -641,11 +643,35 @@ public final class OverlayService extends Service implements PanelView.Host {
             } else {
                 view.updateAppWidgetSize(null, widthDp, item.height, widthDp, item.height);
             }
+            if (Build.VERSION.SDK_INT >= 31) view.setInteractionHandler(this::widgetTap);
             return view;
         } catch (RuntimeException error) {
             Log.w(TAG, "Widget failed", error);
             return null;
         }
+    }
+
+    /**
+     * Does what a tap on a widget asks for, the way Android itself would, then closes the panel if
+     * that opened an app. A widget's own buttons (play, a checkbox, next day) leave the panel open.
+     */
+    @android.annotation.TargetApi(31)
+    private boolean widgetTap(View target, PendingIntent pending, RemoteViews.RemoteResponse response) {
+        Pair<Intent, ActivityOptions> launch = response.getLaunchOptions(target);
+        ActivityOptions options = launch.second != null ? launch.second : ActivityOptions.makeBasic();
+        if (Build.VERSION.SDK_INT >= 34) {
+            // Lets the app open over everything, as tapping the same widget on the home screen would.
+            options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+        }
+        try {
+            target.getContext().startIntentSender(pending.getIntentSender(), launch.first,
+                    Intent.FLAG_ACTIVITY_NEW_TASK, Intent.FLAG_ACTIVITY_NEW_TASK, 0, options.toBundle());
+        } catch (IntentSender.SendIntentException | RuntimeException error) {
+            Log.w(TAG, "Widget tap failed", error);
+            return false;
+        }
+        if (pending.isActivity()) main.post(this::closePanel);
+        return true;
     }
 
     // ---- Opening things -----------------------------------------------------------------------
