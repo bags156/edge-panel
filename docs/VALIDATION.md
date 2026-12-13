@@ -282,3 +282,11 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   The manifest now queries HOME. (The emulator run before that fix showed exactly this.)
 - The screenshot script's `tap_text` now ignores case: buttons have been in capitals since 0.8.0, so "Save" stopped
   matching and the choose and import saves hadn't been exercised since.
+
+## Widgets listen only while open — version 0.12.1
+
+- `AppWidgetHost.startListening` moved from service start to `openPanel`, and `stopListening` to `closePanel` (and
+  `onDestroy`). `createView` fetches each widget's current RemoteViews whether or not the host is listening, so an
+  opened panel isn't stale; updates while it's open still arrive.
+- Emulator: the Calendar widget still renders (`23-panel-widgets`); `appwidget-panel-open.txt` and
+  `appwidget-panel-closed.txt` show the host's state with the panel open and closed.
