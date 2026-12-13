@@ -136,6 +136,8 @@ public final class OverlayService extends Service implements PanelView.Host {
     /** When Android last took a swipe on the handle as its Back gesture (and the panel opened anyway). */
     private long swipeTakenAt;
     private AppWidgetHost widgetHost;
+    /** Whether widget updates are coming in: only while the panel is open, to save battery. */
+    private boolean listening;
     private final Map<String, Drawable> iconCache = new HashMap<>();
     private CameraManager cameras;
     private String torchCamera;
@@ -174,8 +176,8 @@ public final class OverlayService extends Service implements PanelView.Host {
         packages.addDataScheme("package");
         register(packageReceiver, packages);
         try {
+            // Not listening yet: widgets get their updates only while the panel is open.
             widgetHost = new AppWidgetHost(getApplicationContext(), PanelPreferences.WIDGET_HOST);
-            widgetHost.startListening();
         } catch (RuntimeException error) {
             widgetHost = null;
             Log.w(TAG, "Widgets unavailable", error);
@@ -483,6 +485,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         panelOnRight = onRight;
         state.folder = -1;
         state.brightness = false;
+        listenToWidgets(true);
         Point size = screen();
         handleCenterY = from != null && from.getLayoutParams() instanceof WindowManager.LayoutParams
                 ? ((WindowManager.LayoutParams) from.getLayoutParams()).y + from.getHeight() / 2
@@ -627,7 +630,23 @@ public final class OverlayService extends Service implements PanelView.Host {
         backdrop = null;
         state.folder = -1;
         state.brightness = false;
+        listenToWidgets(false);
         updateHandles();
+    }
+
+    /**
+     * Starts or stops hearing widget updates. A widget made while not listening still shows its
+     * latest look (createView fetches it), and starting to listen brings in anything newer.
+     */
+    private void listenToWidgets(boolean on) {
+        if (widgetHost == null || listening == on) return;
+        try {
+            if (on) widgetHost.startListening();
+            else widgetHost.stopListening();
+            listening = on;
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Widget listening " + (on ? "start" : "stop") + " failed", error);
+        }
     }
 
     // ---- What the panel's taps do -------------------------------------------------------------
@@ -1105,9 +1124,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         main.removeCallbacksAndMessages(null);
         closePanel();
         removeHandles();
-        if (widgetHost != null) {
-            try { widgetHost.stopListening(); } catch (RuntimeException ignored) { }
-        }
+        listenToWidgets(false);
         if (cameras != null && torch != null) cameras.unregisterTorchCallback(torch);
         running = false;
         foreground = false;

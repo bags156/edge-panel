@@ -159,11 +159,16 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input tap $((W - 12)) $((H / 2)); sleep 2
 adb shell input swipe $((W * 75 / 100)) $((H * 45 / 100)) $((W * 40 / 100)) $((H * 45 / 100)) 200
 shoot 23-panel-widgets 3
+adb shell dumpsys appwidget | grep -A3 "hostId=HostId{user:0, app:[0-9]*, hostId:[0-9]*, pkg:$PKG}" > "$OUT/appwidget-panel-open.txt" || true
 # Tapping the widget opens its app, and the panel closes as it does for an app icon.
 tap_text "$(date +%B)"   # the widget's month heading opens Calendar
 shoot 23b-widget-tapped 3
 adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-after-widget-tap.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 2
+
+# With the panel closed, Edge Panel stops hearing widget updates.
+adb shell dumpsys appwidget | grep -A3 "hostId=HostId{user:0, app:[0-9]*, hostId:[0-9]*, pkg:$PKG}" > "$OUT/appwidget-panel-closed.txt" || true
+adb shell dumpsys appwidget > "$OUT/appwidget-full.txt" || true
 
 # The Quick Settings tile hides the handle for a minute, leaving no window for a browser to object to,
 # and a second tap brings it back.
