@@ -1,0 +1,4 @@
+  [1] hostId=HostId{user:0, app:10192, hostId:1162890828, pkg:dev.bags156.edgepanel}
+    callbacks=com.android.internal.appwidget.IAppWidgetHost$Stub$Proxy@c98f865
+    widgets.size=1 zombie=false
+ 

@@ -1,0 +1,6 @@
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+
+  Connection bindings to services:
+  * ConnectionRecord{5657e8c u0 CR FGSA CAPS DEAD dev.bags156.edgepanel/.PanelAccessibility:@3d917bf flags=0x2101001}
+    binding=AppBindRecord{382d6fd dev.bags156.edgepanel/.PanelAccessibility:system}
+    conn=android.app.LoadedApk$ServiceDispatcher$InnerConnection@3d917bf flags=0x2101001

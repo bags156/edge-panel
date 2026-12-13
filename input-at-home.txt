@@ -1,0 +1,7 @@
+Edge Panel handle', id=648, displayId=0, inputConfig=NOT_FOCUSABLE | PREVENT_SPLITTING
+isOnScreen=false
+isOnScreen=true
+isVisible=false
+isVisible=true
+mViewVisibility=0x0
+mViewVisibility=0x4

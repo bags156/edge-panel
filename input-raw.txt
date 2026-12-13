@@ -1,0 +1,23 @@
+      5: name='e6d555e StatusBar', id=92, displayId=0, inputConfig=NOT_FOCUSABLE | TRUSTED_OVERLAY, alpha=1.00, frame=[0,0][1080,128], globalScale=1.000000, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[0,0][1080,128], ownerPid=832, ownerUid=10167, dispatchingTimeout=5000ms, hasToken=0x7f7cdbced450, touchOcclusionMode=BLOCK_UNTRUSTED
+        transform (ROT_0) (IDENTITY)
+      6: name='b2b8d54 Edge Panel handle', id=648, displayId=0, inputConfig=NOT_FOCUSABLE | PREVENT_SPLITTING, alpha=1.00, frame=[1022,1053][1080,1347], globalScale=1.000000, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[1022,1053][1080,1347], ownerPid=7080, ownerUid=10192, dispatchingTimeout=5000ms, hasToken=0x7f7cdbc98b90, touchOcclusionMode=USE_OPACITY
+        transform (ROT_0) (TRANSLATE)
+            1.0000  0.0000  -1022.0000
+            0.0000  1.0000  -1053.0000
+            0.0000  0.0000  1.0000
+      7: name='adf1976 ActivityRecordInputSink com.android.chrome/org.chromium.chrome.browser.firstrun.FirstRunActivity', id=635, displayId=0, inputConfig=NO_INPUT_CHANNEL | NOT_VISIBLE | NOT_FOCUSABLE | NOT_TOUCHABLE, alpha=1.00, frame=[0,0][0,0], globalScale=0.000000, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[-10799,-23999][10800,24000], ownerPid=518, ownerUid=1000, dispatchingTimeout=0ms, hasToken=<null>, touchOcclusionMode=BLOCK_UNTRUSTED
+        transform (ROT_0) (IDENTITY)
+      8: name='b99d8fd ActivityRecordInputSink dev.bags156.edgepanel/.MainActivity', id=506, displayId=0, inputConfig=NO_INPUT_CHANNEL | NOT_VISIBLE | NOT_FOCUSABLE | NOT_TOUCHABLE, alpha=1.00, frame=[0,0][0,0], globalScale=0.000000, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[-10799,-23999][10800,24000], ownerPid=518, ownerUid=1000, dispatchingTimeout=0ms, hasToken=<null>, touchOcclusionMode=BLOCK_UNTRUSTED
+        transform (ROT_0) (IDENTITY)
+--
+      OutboundQueue: <empty>
+      WaitQueue: <empty>
+    545: channelName='b2b8d54 Edge Panel handle (server)', windowName='b2b8d54 Edge Panel handle (server)', status=NORMAL, monitor=false, responsive=true
+      OutboundQueue: <empty>
+      WaitQueue: <empty>
+    427: channelName='ee66ad3 ScreenDecorOverlay (server)', windowName='ee66ad3 ScreenDecorOverlay (server)', status=NORMAL, monitor=false, responsive=true
+      OutboundQueue: <empty>
+      WaitQueue: <empty>
+    475: channelName='24df397 EdgeBackGestureHandler0 (server)', windowName='24df397 EdgeBackGestureHandler0 (server)', status=NORMAL, monitor=false, responsive=true
+      OutboundQueue: <empty>
+      WaitQueue: <empty>
