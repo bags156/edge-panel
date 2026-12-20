@@ -290,3 +290,15 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   opened panel isn't stale; updates while it's open still arrive.
 - Emulator: the Calendar widget still renders (`23-panel-widgets`); `appwidget-panel-open.txt` and
   `appwidget-panel-closed.txt` show the host's state with the panel open and closed.
+
+## Ticking a task keeps the panel open — version 0.12.2
+
+- Will: marking a task complete on the Widgets page closed the panel. Collection widgets share one PendingIntent
+  template per list, so a "done" tick often goes through the same activity (a trampoline) as opening the task, and
+  `isActivity` can't tell them apart.
+- Widgets are now made by a `WidgetHost` whose views note the innermost tappable view under each touch. A tap keeps the
+  panel open if the fill-in intent carries `RemoteViews.EXTRA_CHECKED` (a real switch or checkbox), the view is a
+  `CompoundButton`, or it's at most 56 × 56 dp and inside an `AdapterView` (a small button in the widget's list).
+  Anything else that opens an activity still closes the panel.
+- Emulator: the Calendar widget still renders, and tapping its month heading still closes the panel
+  (`windows-after-widget-tap.txt`). There's no tasks widget on the test image, so the tick itself is a device test.
