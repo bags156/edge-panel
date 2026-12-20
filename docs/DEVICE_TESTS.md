@@ -27,6 +27,9 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Tick a task done in a tasks widget (Google Tasks, To Do) | The task is ticked and the panel stays open; tapping the task's name opens the app and closes it |
 | In Brave or Chrome, a site asks for a permission and says to close overlays; tap the Edge Panel tile, then Try again | The handle disappears and the prompt works (if no other app's overlay is showing) |
 | Wait a minute after hiding | The handle comes back; the notification says so |
+| Open settings, then swipe Edge Panel away in recent apps | The handle stays, or comes back within a few seconds |
+| Leave settings for another app, then Clear all in recents | Edge Panel isn't in the list; the handle stays |
+| Tap Keep running in settings | Android asks to let Edge Panel run in the background; afterwards the row says Allowed |
 | Choose Brave in Hide in these apps (Accessibility on), open Brave | The handle disappears; a site's permission prompt works if no other overlay shows |
 | Pull down the notification shade in Brave, then go home | Still hidden in the shade; back on the home screen |
 | Open an app from the panel | Correct app opens; panel closes |
