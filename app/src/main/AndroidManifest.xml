@@ -42,8 +42,9 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         tools:targetApi="33">
-        <!-- Settings leave recent apps once you've moved on, so clearing recents doesn't close the panel. -->
-        <activity android:name=".MainActivity" android:exported="true" android:excludeFromRecents="true">
+        <!-- Not excludeFromRecents: an app that hides from recent apps and also uses Accessibility and
+             overlays looks like malware to Google Play Protect, which blocked 0.13.0. -->
+        <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

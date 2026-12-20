@@ -317,3 +317,11 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
 - Not fixable by an app: a force stop cancels alarms and blocks restarts until the app is opened again.
 - Emulator: `alarms.txt` shows the restart alarm. `after-kill.txt` has the process id before and after `kill -9` and
   the Edge Panel windows afterwards (the handle should be back), with `27-after-kill`.
+
+## Play Protect — version 0.13.1
+
+- Google Play Protect blocked the 0.13.0 update on Will's phone as a "Harmful app". 0.13.0 added an exact restart
+  alarm, the battery-optimization request and `excludeFromRecents` to an app that already had an accessibility
+  service and overlays. Hiding from recents is the change most like malware (and the least useful), so it's reverted.
+  Message Center uses the exact alarm and battery permissions without being flagged.
+- Play Protect gives no reason beyond "More details", so this is the most likely cause, not a confirmed one.
