@@ -108,6 +108,9 @@ final class PanelPreferences {
     }
 
     boolean enabled() { return values.getBoolean("enabled", false); }
+    /** Whether settings has already offered to let Edge Panel keep running (asked once, then a row). */
+    boolean askedToKeepRunning() { return values.getBoolean("askedToKeepRunning", false); }
+    void setAskedToKeepRunning() { values.edit().putBoolean("askedToKeepRunning", true).apply(); }
     void setEnabled(boolean enabled) { values.edit().putBoolean("enabled", enabled).apply(); }
 
     void recordError(String detail) {

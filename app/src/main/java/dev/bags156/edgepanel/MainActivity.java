@@ -26,6 +26,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.os.PowerManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.ContactsContract;
@@ -157,6 +158,10 @@ public final class MainActivity extends Activity {
             showRequested = false;
             turnOn(true);
             moveTaskToBack(true);
+        } else if (prefs.enabled() && !keepsRunning() && !prefs.askedToKeepRunning()) {
+            // Once: without this, the phone's battery saver is quick to close the panel.
+            prefs.setAskedToKeepRunning();
+            askToKeepRunning();
         }
         if (testImport) {
             testImport = false;
@@ -248,6 +253,11 @@ public final class MainActivity extends Activity {
         toggle(status, R.drawable.ic_power, Style.GREEN, "Edge Panel", on ? "On · swipe in from " + side : "Off", on, this::setOn);
         row(status, R.drawable.ic_eye, Style.PURPLE, "Show the panel", "Opens it now, so you can see your changes.", null,
                 () -> turnOn(true));
+        boolean keeps = keepsRunning();
+        row(status, R.drawable.ic_battery, Style.GREEN, "Keep running",
+                keeps ? "Battery saver leaves Edge Panel alone. On OnePlus, locking it in recent apps helps too."
+                        : "Lets the panel keep going after you close the app, and come back if it's closed.",
+                keeps ? "Allowed" : "Allow", this::askToKeepRunning);
         row(status, R.drawable.ic_side, Style.AMBER, "Hide for a minute",
                 "For when a site or app says to close overlays. Adds a Quick Settings tile; the notification has it too.",
                 null, this::addTile);
@@ -631,6 +641,24 @@ public final class MainActivity extends Activity {
                 tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             }
         });
+    }
+
+    /** Whether Edge Panel is exempt from battery optimization ("Don't optimize" / "Unrestricted"). */
+    private boolean keepsRunning() {
+        PowerManager power = getSystemService(PowerManager.class);
+        return power != null && power.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** Asks Android to exempt Edge Panel from battery optimization, or opens that list if it already is. */
+    @android.annotation.SuppressLint("BatteryLife") // the whole app is a service that has to stay on
+    private void askToKeepRunning() {
+        if (keepsRunning()) {
+            tryStart(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            return;
+        }
+        if (!tryStart(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())))) {
+            tryStart(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }
     }
 
     /** Offers to put the hide-for-a-minute tile in Quick Settings (Android 13+), or says how. */

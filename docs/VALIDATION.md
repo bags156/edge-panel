@@ -302,3 +302,18 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   Anything else that opens an activity still closes the panel.
 - Emulator: the Calendar widget still renders, and tapping its month heading still closes the panel
   (`windows-after-widget-tap.txt`). There's no tasks widget on the test image, so the tick itself is a device test.
+
+## Staying on — version 0.13.0
+
+- Will: closing the app closed the panel. On OnePlus, removing an app from recents closes it, and Edge Panel never
+  asked for the battery-optimization exemption Message Center has.
+- `onTaskRemoved` schedules a restart in 1.5 s. Every start also schedules a 30-minute check. Both use one exact alarm
+  (`USE_EXACT_ALARM`; `SCHEDULE_EXACT_ALARM` below Android 13) whose `PendingIntent.getForegroundService` sends
+  `RESTART`. An exact alarm is allowed to start a foreground service from the background. `RESTART` while running is
+  a no-op that keeps the foreground promise. When the panel is off, the alarm is cancelled, and a stray one starts
+  foreground before stopping.
+- Settings: a "Keep running" row (battery-optimization exemption, offered once automatically), and `MainActivity` is
+  `excludeFromRecents`, so it leaves the recents list once another app is used.
+- Not fixable by an app: a force stop cancels alarms and blocks restarts until the app is opened again.
+- Emulator: `alarms.txt` shows the restart alarm. `after-kill.txt` has the process id before and after `kill -9` and
+  the Edge Panel windows afterwards (the handle should be back), with `27-after-kill`.
