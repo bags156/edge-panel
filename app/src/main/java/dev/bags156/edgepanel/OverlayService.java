@@ -58,8 +58,11 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RemoteViews;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -177,7 +180,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         register(packageReceiver, packages);
         try {
             // Not listening yet: widgets get their updates only while the panel is open.
-            widgetHost = new AppWidgetHost(getApplicationContext(), PanelPreferences.WIDGET_HOST);
+            widgetHost = new WidgetHost(getApplicationContext());
         } catch (RuntimeException error) {
             widgetHost = null;
             Log.w(TAG, "Widgets unavailable", error);
@@ -732,18 +735,73 @@ public final class OverlayService extends Service implements PanelView.Host {
         @Override public void startIntentSender(IntentSender intent, Intent fillInIntent, int flagsMask, int flagsValues,
                                                 int extraFlags) throws IntentSender.SendIntentException {
             super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags);
-            afterWidgetTap(intent);
+            afterWidgetTap(intent, fillInIntent);
         }
 
         @Override public void startIntentSender(IntentSender intent, Intent fillInIntent, int flagsMask, int flagsValues,
                                                 int extraFlags, Bundle options) throws IntentSender.SendIntentException {
             super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags, options);
-            afterWidgetTap(intent);
+            afterWidgetTap(intent, fillInIntent);
         }
     }
 
-    private void afterWidgetTap(IntentSender sent) {
-        if (opensAnApp(sent)) main.post(this::closePanel);
+    /** The widget part last touched, to tell a checkmark from a row; see {@link #changesInPlace}. */
+    private View widgetTouched;
+
+    /** Widgets made by this host note what a finger lands on before the widget handles the tap. */
+    private final class WidgetHost extends AppWidgetHost {
+        WidgetHost(Context context) { super(context, PanelPreferences.WIDGET_HOST); }
+
+        @Override protected AppWidgetHostView onCreateView(Context context, int appWidgetId, AppWidgetProviderInfo appWidget) {
+            return new AppWidgetHostView(context) {
+                @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+                    if (event.getActionMasked() == MotionEvent.ACTION_DOWN) widgetTouched = tappable(this, event.getX(), event.getY());
+                    return super.onInterceptTouchEvent(event);
+                }
+            };
+        }
+    }
+
+    /** The innermost view under a point (in the group's coordinates) that does something when tapped. */
+    private static View tappable(ViewGroup group, float x, float y) {
+        View found = group.hasOnClickListeners() ? group : null;
+        for (int i = group.getChildCount() - 1; i >= 0; i--) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            float cx = x + group.getScrollX() - child.getLeft() - child.getTranslationX();
+            float cy = y + group.getScrollY() - child.getTop() - child.getTranslationY();
+            if (cx < 0 || cy < 0 || cx >= child.getWidth() || cy >= child.getHeight()) continue;
+            View inner = child instanceof ViewGroup ? tappable((ViewGroup) child, cx, cy) : null;
+            if (inner != null) return inner;
+            if (child.hasOnClickListeners() || child instanceof CompoundButton) return child;
+            return found;
+        }
+        return found;
+    }
+
+    private void afterWidgetTap(IntentSender sent, Intent fillIn) {
+        View touched = widgetTouched;
+        widgetTouched = null;
+        if (!changesInPlace(touched, fillIn) && opensAnApp(sent)) main.post(this::closePanel);
+    }
+
+    /**
+     * Whether a widget tap changes something in the widget rather than opening its app, so the panel
+     * should stay: a switch or checkbox, or a small button inside the widget's list, like the circle
+     * that marks a task done. Task and to-do widgets often send those through their app too, so
+     * opening an app alone doesn't tell them apart. Rows, titles and other buttons still close it.
+     */
+    private boolean changesInPlace(View touched, Intent fillIn) {
+        if (Build.VERSION.SDK_INT >= 31 && fillIn != null && fillIn.hasExtra(RemoteViews.EXTRA_CHECKED)) return true;
+        if (touched == null) return false;
+        if (touched instanceof CompoundButton) return true;
+        int small = Style.dp(this, 56);
+        if (touched.getWidth() > small || touched.getHeight() > small) return false;
+        for (android.view.ViewParent parent = touched.getParent(); parent instanceof View; parent = parent.getParent()) {
+            if (parent instanceof AdapterView) return true;
+            if (parent instanceof AppWidgetHostView) break;
+        }
+        return false;
     }
 
     /** Whether what a widget sent opens an activity; on Android 11 and older, assumed so. */
