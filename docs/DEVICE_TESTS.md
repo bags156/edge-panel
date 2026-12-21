@@ -29,7 +29,7 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Wait a minute after hiding | The handle comes back; the notification says so |
 | Open settings, then swipe Edge Panel away in recent apps | The handle stays, or comes back within a few seconds |
 | Clear all in recents | The handle stays, or comes back within a few seconds |
-| Tap Keep running in settings | Android asks to let Edge Panel run in the background; afterwards the row says Allowed |
+| Tap Keep running in settings, set Battery to Unrestricted | Back in settings, the row says Allowed |
 | Choose Brave in Hide in these apps (Accessibility on), open Brave | The handle disappears; a site's permission prompt works if no other overlay shows |
 | Pull down the notification shade in Brave, then go home | Still hidden in the shade; back on the home screen |
 | Open an app from the panel | Correct app opens; panel closes |
@@ -53,7 +53,7 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Columns 1–5, icon sizes, names off | Grid and panel width follow; nothing is cut off |
 | Two pages | Tabs switch pages; the last page is remembered |
 | Folder with apps and tools | Opens inside the panel; Back or the header returns |
-| Contact: dialer, call right away, text | Each opens as chosen; call asks for phone permission once |
+| Contact: dialer, text | Each opens as chosen; a contact once set to call right away opens the dialer |
 | Link (for example `wa.me/…`) | Opens the browser or the linked app |
 | App shortcut from an app that offers one | Opens the shortcut's screen |
 | Each quick tool | Works, or explains which permission it needs |

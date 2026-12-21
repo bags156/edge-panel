@@ -20,7 +20,7 @@ This is an independent implementation; it contains no Panels source code or asse
 - Pages, each holding:
   - **Apps**, opened normally or in a pop-up window (long-press an app to open it the other way).
   - **App pairs** that open two apps side by side (experimental; depends on the phone's split screen).
-  - **Contacts** that open the dialer, call right away, or start a text, with their photos once Contacts is allowed.
+  - **Contacts** that open the dialer with their number or start a text, with their photos once Contacts is allowed.
   - **Websites and app links**, such as `wa.me/` chat links.
   - **App shortcuts** from apps that still offer them to other apps.
   - **Quick tools**: flashlight, volume, ring/vibrate, Wi-Fi, internet, Bluetooth, NFC, settings, brightness,

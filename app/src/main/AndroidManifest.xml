@@ -7,15 +7,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Restart the panel after a reboot or app update, only if it was running and auto-start is on. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Starting the panel again if Android or the phone's battery saver closes it. -->
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Optional: Brightness, Auto brightness and Auto-rotate tools. Granted by the person in system settings. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
-    <!-- Optional: contacts set to "call right away". Asked for only when someone picks that. -->
-    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Kept short on purpose: Google Play Protect blocked 0.13.0 as harmful. An app with an overlay
+         and an accessibility service that also asks for exact alarms, a battery exemption or phone
+         calls looks too much like malware. Contacts open the dialer instead of calling directly. -->
     <!-- Only to show the photos of contacts you add to the panel. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
