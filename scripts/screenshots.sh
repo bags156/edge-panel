@@ -204,8 +204,7 @@ adb shell dumpsys input | grep -o "Edge Panel handle', id=[0-9]*, displayId=[0-9
 adb shell dumpsys window windows | grep -A30 "Edge Panel handle}" | grep -o "mViewVisibility=0x[0-9a-f]*\\|isOnScreen=[a-z]*\\|isVisible=[a-z]*" | sort -u >> "$OUT/input-at-home.txt" || true
 adb shell dumpsys input | grep -B2 -A8 "Edge Panel handle" | head -40 > "$OUT/input-raw.txt" || true
 
-# Staying on: the restart alarm is set, and if Android kills Edge Panel's process the handle comes back.
-adb shell dumpsys alarm | grep -B1 -A2 "$PKG" | head -30 > "$OUT/alarms.txt" || true
+# Staying on: if Android kills Edge Panel's process, the handle comes back (a sticky restart).
 adb root > /dev/null 2>&1; sleep 3; adb wait-for-device
 OLD=$(adb shell pidof "$PKG" | tr -d '\r')
 adb shell "kill -9 $OLD" || true

@@ -325,3 +325,14 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   service and overlays. Hiding from recents is the change most like malware (and the least useful), so it's reverted.
   Message Center uses the exact alarm and battery permissions without being flagged.
 - Play Protect gives no reason beyond "More details", so this is the most likely cause, not a confirmed one.
+
+## Fewer permissions for Play Protect — version 0.13.2
+
+- Will asked to make Edge Panel not harmful. The manifest is back to 0.12.2's permissions, which Play Protect accepted,
+  minus `CALL_PHONE`: no `USE_EXACT_ALARM`/`SCHEDULE_EXACT_ALARM`, no `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- Removed the restart alarm (`onTaskRemoved`, the 30-minute check, `RESTART`); a sticky restart still brings the panel
+  back after its process is killed. "Keep running" opens App info instead of the exemption prompt, and the
+  automatic prompt is gone. Contacts dial instead of calling; saved "call" contacts dial.
+- Play Protect gives no reasons, so this lowers the risk without guaranteeing it. If it's still flagged, Google takes
+  appeals for a sideloaded app's classification.
+- Emulator: the kill test still shows the handle coming back after `kill -9` (`after-kill.txt`).

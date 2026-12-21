@@ -85,7 +85,7 @@ public final class MainActivity extends Activity {
     static final String DEMO = "dev.bags156.edgepanel.DEMO";
     /** Debug builds only: runs "Apps from a screenshot" on files/shot.png, for emulator checks. */
     static final String TEST_IMPORT = "dev.bags156.edgepanel.TEST_IMPORT";
-    private static final int NOTIFY_PERMISSION = 10, CALL_PERMISSION = 11, CONTACTS_PERMISSION = 12;
+    private static final int NOTIFY_PERMISSION = 10, CONTACTS_PERMISSION = 12;
     private static final int EXPORT = 20, IMPORT = 21, CONTACT = 22, SHORTCUT = 23, BIND_WIDGET = 24, CONFIGURE_WIDGET = 25, SCREENSHOT = 26;
     private static final int HOME = 0, PAGE = 1, FOLDER = 2, LOOK = 3;
 
@@ -158,10 +158,6 @@ public final class MainActivity extends Activity {
             showRequested = false;
             turnOn(true);
             moveTaskToBack(true);
-        } else if (prefs.enabled() && !keepsRunning() && !prefs.askedToKeepRunning()) {
-            // Once: without this, the phone's battery saver is quick to close the panel.
-            prefs.setAskedToKeepRunning();
-            askToKeepRunning();
         }
         if (testImport) {
             testImport = false;
@@ -256,8 +252,8 @@ public final class MainActivity extends Activity {
         boolean keeps = keepsRunning();
         row(status, R.drawable.ic_battery, Style.GREEN, "Keep running",
                 keeps ? "Battery saver leaves Edge Panel alone. On OnePlus, locking it in recent apps helps too."
-                        : "Lets the panel keep going after you close the app, and come back if it's closed.",
-                keeps ? "Allowed" : "Allow", this::askToKeepRunning);
+                        : "In App info, set Battery to Unrestricted so the panel keeps going after you close the app.",
+                keeps ? "Allowed" : "Set up", this::askToKeepRunning);
         row(status, R.drawable.ic_side, Style.AMBER, "Hide for a minute",
                 "For when a site or app says to close overlays. Adds a Quick Settings tile; the notification has it too.",
                 null, this::addTile);
@@ -649,16 +645,14 @@ public final class MainActivity extends Activity {
         return power != null && power.isIgnoringBatteryOptimizations(getPackageName());
     }
 
-    /** Asks Android to exempt Edge Panel from battery optimization, or opens that list if it already is. */
-    @android.annotation.SuppressLint("BatteryLife") // the whole app is a service that has to stay on
+    /**
+     * Opens Edge Panel's App info, where Battery can be set to Unrestricted. (Asking for the exemption
+     * directly needs a permission that, with the overlay and accessibility service, Play Protect
+     * reads as malware.)
+     */
     private void askToKeepRunning() {
-        if (keepsRunning()) {
-            tryStart(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-            return;
-        }
-        if (!tryStart(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())))) {
-            tryStart(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-        }
+        if (!keepsRunning()) toast("Tap Battery, then choose Unrestricted (or Allow background activity)");
+        tryStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
     }
 
     /** Offers to put the hide-for-a-minute tile in Quick Settings (Android 13+), or says how. */
@@ -749,8 +743,7 @@ public final class MainActivity extends Activity {
             case Layout.Item.APP: return item.popup ? "App · opens in a pop-up" : "App";
             case Layout.Item.PAIR: return "App pair · split screen";
             case Layout.Item.CONTACT:
-                return "Contact · " + (Layout.Item.CALL.equals(item.action) ? "calls right away"
-                        : Layout.Item.MESSAGE.equals(item.action) ? "starts a text" : "opens the dialer");
+                return "Contact · " + (Layout.Item.MESSAGE.equals(item.action) ? "starts a text" : "opens the dialer");
             case Layout.Item.WEB: return "Link · " + item.url.replaceFirst("(?i)^https?://", "");
             case Layout.Item.SHORTCUT: return "App shortcut";
             case Layout.Item.TOOL: return "Quick tool";
@@ -1393,7 +1386,6 @@ public final class MainActivity extends Activity {
         Dialog[] sheet = new Dialog[1];
         String[][] choices = {
                 {Layout.Item.DIAL, "Open the dialer with the number"},
-                {Layout.Item.CALL, "Call right away (asks for phone permission)"},
                 {Layout.Item.MESSAGE, "Start a text message"}};
         for (String[] choice : choices) {
             sheetRow(content, R.drawable.ic_person, Style.GREEN, choice[1], false, sheet, () -> {
@@ -1405,10 +1397,6 @@ public final class MainActivity extends Activity {
                 }
                 save();
                 if (isNew) fillContactPhotos(false);
-                if (Layout.Item.CALL.equals(contact.action)
-                        && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[] {Manifest.permission.CALL_PHONE}, CALL_PERMISSION);
-                }
             });
         }
         sheet[0] = sheet(content, false);

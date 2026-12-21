@@ -1,10 +1,8 @@
 package dev.bags156.edgepanel;
 
-import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
 import android.annotation.SuppressLint;
 import android.app.ActivityOptions;
-import android.app.AlarmManager;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -86,10 +84,6 @@ public final class OverlayService extends Service implements PanelView.Host {
     static final String OPEN = "dev.bags156.edgepanel.OPEN_PANEL";
     /** Hides the handle for a minute, or brings it back early (the Quick Settings tile and the notification). */
     static final String HIDE = "dev.bags156.edgepanel.HIDE_HANDLE", SHOW = "dev.bags156.edgepanel.SHOW_HANDLE";
-    /** Sent by the restart alarm: starts the panel if it was closed, and does nothing if it's running. */
-    static final String RESTART = "dev.bags156.edgepanel.RESTART";
-    /** How often the restart alarm checks on the panel, in case it was closed without warning. */
-    private static final long CHECK_EVERY = 30 * 60_000L;
     private static final long HIDE_FOR = 60_000;
     /**
      * Until when the handle is hidden (uptime). Chrome, Brave and some banking apps refuse a tap
@@ -203,19 +197,8 @@ public final class OverlayService extends Service implements PanelView.Host {
         if (STOP.equals(action)) prefs.setEnabled(false);
         // A sticky restart or the restart alarm must not turn a deliberately stopped panel back on.
         if (!prefs.enabled() || !Settings.canDrawOverlays(this)) {
-            cancelRestart(this);
-            if (RESTART.equals(action)) {
-                // Started as a foreground service by the alarm: keep that promise before stopping.
-                foregroundPending = true;
-                startForegroundNow();
-            }
             stopSelf();
             return START_NOT_STICKY;
-        }
-        scheduleRestart(this, CHECK_EVERY);
-        if (RESTART.equals(action) && running && !handles.isEmpty()) {
-            goForeground(); // already running: keep the foreground promise and carry on
-            return START_STICKY;
         }
         running = true;
         if (HIDE.equals(action)) {
@@ -233,46 +216,6 @@ public final class OverlayService extends Service implements PanelView.Host {
         goForeground();
         if (OPEN.equals(action)) main.postDelayed(() -> openPanel(null, !Layout.LEFT.equals(layout.edge)), 200);
         return START_STICKY;
-    }
-
-    // ---- Staying on ------------------------------------------------------------------------------
-
-    /**
-     * Closing Edge Panel's settings from recent apps can take the whole app with it on some phones
-     * (OnePlus, for one). Ask to be started again in a moment; if nothing was closed, it's a no-op.
-     */
-    @Override public void onTaskRemoved(Intent rootIntent) {
-        if (running && prefs.enabled()) scheduleRestart(this, 1500);
-        super.onTaskRemoved(rootIntent);
-    }
-
-    /**
-     * Has Android start the panel again after a delay (one alarm: a new time replaces the old). An
-     * exact alarm may start a foreground service even when Edge Panel isn't on screen.
-     */
-    static void scheduleRestart(Context context, long delay) {
-        AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        if (alarms == null) return;
-        long at = SystemClock.elapsedRealtime() + delay;
-        try {
-            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
-                alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, restartIntent(context));
-            } else {
-                alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, restartIntent(context));
-            }
-        } catch (RuntimeException error) {
-            Log.w(TAG, "Couldn't schedule a restart", error);
-        }
-    }
-
-    static void cancelRestart(Context context) {
-        AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        if (alarms != null) alarms.cancel(restartIntent(context));
-    }
-
-    private static PendingIntent restartIntent(Context context) {
-        return PendingIntent.getForegroundService(context, 6, new Intent(context, OverlayService.class).setAction(RESTART),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     // ---- Foreground service -------------------------------------------------------------------
@@ -938,14 +881,11 @@ public final class OverlayService extends Service implements PanelView.Host {
         }, 450);
     }
 
-    @SuppressLint("MissingPermission") // CALL_PHONE is checked right here; without it the dialer opens instead.
+    /** A contact opens a text or the dialer with its number (contacts once set to call right away dial too). */
     private void openContact(Layout.Item item) {
         Intent intent;
         if (Layout.Item.MESSAGE.equals(item.action)) {
             intent = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", item.number, null));
-        } else if (Layout.Item.CALL.equals(item.action)
-                && checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-            intent = new Intent(Intent.ACTION_CALL, Uri.fromParts("tel", item.number, null));
         } else {
             intent = new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", item.number, null));
         }
@@ -1244,7 +1184,6 @@ public final class OverlayService extends Service implements PanelView.Host {
         foreground = false;
         hiddenUntil = 0;
         instance = null;
-        if (!prefs.enabled()) cancelRestart(this);
         super.onDestroy();
     }
 
