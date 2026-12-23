@@ -368,6 +368,9 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   times, then names and icons for only the 48 that show. It runs when the service starts and when the panel opens,
   and again only after an app is installed, removed or changed. A swipe up shows the ready list straight away; if it
   isn't ready yet, the view says "Finding your newest apps…" and fills in when it is.
-- Its icons go into the panel's icon cache, so they aren't loaded twice.
+- Its icons go into the panel's icon cache, so they aren't loaded twice. When a refreshed list turns out the same as
+  the one showing, the panel isn't redrawn.
+- Emulator timings (a slow CI emulator, 18 apps): gathering took 13–1039 ms off the main thread; showing Recently
+  installed took 199 ms, about the same as turning a page (98–213 ms). Before, the gathering ran inside the swipe.
 - The log records how long gathering took (`Gathered N recent apps in X ms`) and each rebuild of the panel
   (`Recently installed built in X ms`, `Page built in X ms`). The emulator run keeps these in `logcat.txt`.

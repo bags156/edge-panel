@@ -63,7 +63,8 @@ final class RecentApps {
 
     /**
      * Gathers the list in the background if it's missing or out of date; {@code done} runs on the main
-     * thread once it's ready. Does nothing while it's already up to date or being gathered.
+     * thread once it's ready, only if it differs from the list before (so the panel isn't redrawn for
+     * nothing). Does nothing while it's already up to date or being gathered.
      */
     void refresh(Runnable done) {
         if (loading || (apps != null && !stale)) return;
@@ -83,10 +84,20 @@ final class RecentApps {
             List<App> ready = found;
             main.post(() -> {
                 loading = false;
+                boolean changed = !same(apps, ready);
                 apps = ready;
-                if (done != null) done.run();
+                if (changed && done != null) done.run();
             });
         });
+    }
+
+    /** Whether two lists show the same apps, with the same names, in the same order. */
+    private static boolean same(List<App> before, List<App> after) {
+        if (before == null || before.size() != after.size()) return false;
+        for (int i = 0; i < after.size(); i++) {
+            if (!before.get(i).component.equals(after.get(i).component) || !before.get(i).label.equals(after.get(i).label)) return false;
+        }
+        return true;
     }
 
     /**
