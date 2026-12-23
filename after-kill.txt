@@ -1,0 +1,3 @@
+before: 6739
+after: 7559
+  Window #7 Window{25eff6b u0 Edge Panel handle}:

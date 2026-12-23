@@ -1,0 +1,23 @@
+      5: name='58b08be StatusBar', id=91, displayId=0, inputConfig=NOT_FOCUSABLE | TRUSTED_OVERLAY, alpha=1.00, frame=[0,0][1080,128], globalScale=1.000000, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[0,0][1080,128], ownerPid=829, ownerUid=10168, dispatchingTimeout=5000ms, hasToken=0x757005b89cd0, touchOcclusionMode=BLOCK_UNTRUSTED
+        transform (ROT_0) (IDENTITY)
+      6: name='57aab17 Edge Panel handle', id=654, displayId=0, inputConfig=NOT_FOCUSABLE | PREVENT_SPLITTING, alpha=1.00, frame=[1022,1053][1080,1347], globalScale=1.000000, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[1022,1053][1080,1347], ownerPid=6739, ownerUid=10192, dispatchingTimeout=5000ms, hasToken=0x757005b43a10, touchOcclusionMode=USE_OPACITY
+        transform (ROT_0) (TRANSLATE)
+            1.0000  0.0000  -1022.0000
+            0.0000  1.0000  -1053.0000
+            0.0000  0.0000  1.0000
+      7: name='814faad ActivityRecordInputSink com.android.chrome/org.chromium.chrome.browser.firstrun.FirstRunActivity', id=639, displayId=0, inputConfig=NO_INPUT_CHANNEL | NOT_VISIBLE | NOT_FOCUSABLE | NOT_TOUCHABLE, alpha=1.00, frame=[0,0][0,0], globalScale=0.000000, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[-10799,-23999][10800,24000], ownerPid=521, ownerUid=1000, dispatchingTimeout=0ms, hasToken=<null>, touchOcclusionMode=BLOCK_UNTRUSTED
+        transform (ROT_0) (IDENTITY)
+      8: name='e515d11 ActivityRecordInputSink dev.bags156.edgepanel/.MainActivity', id=509, displayId=0, inputConfig=NO_INPUT_CHANNEL | NOT_VISIBLE | NOT_FOCUSABLE | NOT_TOUCHABLE, alpha=1.00, frame=[0,0][0,0], globalScale=0.000000, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[-10799,-23999][10800,24000], ownerPid=521, ownerUid=1000, dispatchingTimeout=0ms, hasToken=<null>, touchOcclusionMode=BLOCK_UNTRUSTED
+        transform (ROT_0) (IDENTITY)
+--
+  CommandQueue: <empty>
+  Connections:
+    572: channelName='57aab17 Edge Panel handle (server)', windowName='57aab17 Edge Panel handle (server)', status=NORMAL, monitor=false, responsive=true
+      OutboundQueue: <empty>
+      WaitQueue: <empty>
+    645: channelName='9b5d048 dev.bags156.edgepanel/dev.bags156.edgepanel.MainActivity (server)', windowName='9b5d048 dev.bags156.edgepanel/dev.bags156.edgepanel.MainActivity (server)', status=NORMAL, monitor=false, responsive=true
+      OutboundQueue: <empty>
+      WaitQueue: <empty>
+    620: channelName='4546887 com.google.android.gms/com.google.android.gms.auth.uiflows.addaccount.WrapperControlledActivity (server)', windowName='4546887 com.google.android.gms/com.google.android.gms.auth.uiflows.addaccount.WrapperControlledActivity (server)', status=NORMAL, monitor=false, responsive=true
+      OutboundQueue: <empty>
+      WaitQueue: <empty>

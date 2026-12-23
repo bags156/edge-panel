@@ -1,0 +1,3 @@
+isOnScreen=false
+isVisible=false
+mViewVisibility=0x4
