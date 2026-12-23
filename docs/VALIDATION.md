@@ -336,3 +336,10 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
 - Play Protect gives no reasons, so this lowers the risk without guaranteeing it. If it's still flagged, Google takes
   appeals for a sideloaded app's classification.
 - Emulator: the kill test still shows the handle coming back after `kill -9` (`after-kill.txt`).
+
+## A tap on the handle opens nothing — version 0.13.3
+
+- Will didn't want a tap on the handle to open the panel. The handle's touch listener no longer turns a tap into a
+  click; only the swipe opens it. The click listener stays for TalkBack's double tap.
+- The screenshot script opens the panel with `open_panel` (a swipe in from the handle) everywhere it used to tap.
+  `windows-after-handle-tap.txt` lists the Edge Panel windows after a plain tap on the handle: just the handle.
