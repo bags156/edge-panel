@@ -6,8 +6,8 @@ This is an independent implementation; it contains no Panels source code or asse
 
 ## What it does
 
-- A slim handle on the left, right or both edges, in the style of Message Center's side panel. Swipe in or tap
-  to open the panel at Apps; hold the handle and drag to move it.
+- A slim handle on the left, right or both edges, in the style of Message Center's side panel. Swipe in to open
+  the panel at Apps (a tap does nothing, so brushing the edge won't open it); hold the handle and drag to move it.
 - A floating black card that slides out beside the handle, with page tabs, a pencil to edit it, and your items.
   Swipe left or right across a page to move to the next or previous one, or tap its tab.
   A tap outside or Back dismisses it, and so does opening anything from it, widgets included; the outside tap
@@ -53,7 +53,7 @@ Requires Android 8.0 or newer (API 26+). This baseline compiles and targets API 
 4. Connect your phone with USB debugging enabled and press **Run**.
 5. In Edge Panel, allow **Display over other apps**, choose your pinned apps, and tap **Start / restart panel**.
 6. On Android 13+, allow notifications if you want the persistent notification and its Stop button in the notification shade.
-7. Swipe inward on the handle, or tap it. Tap **Show the panel** in settings to open it right away.
+7. Swipe inward on the handle. Tap **Show the panel** in settings to open it right away.
 8. Optional: turn on **Start after a restart or app update**. On OnePlus/ColorOS phones, also allow auto launch
    for Edge Panel in its battery settings.
 

@@ -74,7 +74,7 @@ import java.util.Map;
 
 /**
  * The edge handle and the panel, over other apps. Styled like Message Center's side panel: a slim
- * bar on the edge (swipe in or tap; hold and drag to move it), and a floating black card that
+ * bar on the edge (swipe in; hold and drag to move it), and a floating black card that
  * slides out beside it over a light backdrop.
  */
 public final class OverlayService extends Service implements PanelView.Host {
@@ -342,6 +342,8 @@ public final class OverlayService extends Service implements PanelView.Host {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         params.setTitle("Edge Panel handle");
+        // Only a swipe opens the panel; a tap does nothing, so brushing the edge doesn't open it. (The
+        // click is still there for TalkBack, whose double tap is how its users press a button.)
         root.setOnClickListener(v -> openFirstPage(root, onRight));
         root.setOnTouchListener(new View.OnTouchListener() {
             private float downX, downY, inward, across;
@@ -388,8 +390,6 @@ public final class OverlayService extends Service implements PanelView.Host {
                             int center = params.y + params.height / 2;
                             layout.handlePosition = Math.max(5, Math.min(95, Math.round(center * 100f / screen().y)));
                             prefs.save(layout);
-                        } else if (event.getActionMasked() == MotionEvent.ACTION_UP && !opened && !moved) {
-                            view.performClick();
                         } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL && opened) {
                             // The panel opened, then Android took the rest of the swipe for its Back
                             // gesture: don't let that Back close the panel straight away.

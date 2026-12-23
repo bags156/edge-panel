@@ -342,7 +342,7 @@ public final class MainActivity extends Activity {
             row(problem, R.drawable.ic_info, Style.RED, error, null, "Clear",
                     () -> { prefs.values.edit().remove("last_error").apply(); render(); });
         }
-        TextView help = Style.text(this, "Swipe in from the handle, or tap it. Hold the handle to drag it somewhere else. "
+        TextView help = Style.text(this, "Swipe in from the handle. Hold the handle to drag it somewhere else. "
                 + "Long-press an app in the panel to open it in a pop-up window.", 13, Style.MUTED, false);
         help.setPadding(dp(4), dp(18), dp(4), 0);
         body.addView(help);

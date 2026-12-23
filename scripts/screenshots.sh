@@ -22,6 +22,9 @@ shoot() {
 
 scroll_down() { adb shell input swipe 540 1900 540 700 600; }
 
+# Opens the panel with a swipe in from the handle (a tap on the handle does nothing).
+open_panel() { adb shell input swipe $((W - 6)) $((H / 2)) $((W - 240)) $((H / 2)) 150; }
+
 # Taps the centre of the first on-screen element whose text contains $1, ignoring case (buttons are in capitals).
 tap_text() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
@@ -97,14 +100,14 @@ tap_text "Save"
 shoot 08b-page-after-save 2
 saved_layout layout-after-choose
 
-# The real panel over the home screen: turn it on, go home, and tap the handle as a person would.
+# The real panel over the home screen: turn it on, go home, and swipe in from the handle as a person would.
 launch -a dev.bags156.edgepanel.SHOW_PANEL
 sleep 3
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input keyevent KEYCODE_BACK; sleep 1
 SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
 W=${SIZE%x*}; H=${SIZE#*x}
-adb shell input tap $((W - 12)) $((H / 2))
+open_panel
 shoot 09-panel 3
 # Which of our windows is on top, and their alpha, for checking the panel sits above its backdrop.
 adb shell dumpsys window windows > "$OUT/windows-full.txt" || true
@@ -113,7 +116,7 @@ adb shell dumpsys SurfaceFlinger > "$OUT/surfaceflinger.txt" || true
 adb shell input tap $((W * 474 / 1000)) $((H * 491 / 1000))
 shoot 09b-after-tap 3
 adb shell input keyevent KEYCODE_HOME; sleep 2
-adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+open_panel; sleep 2
 adb shell input keyevent KEYCODE_BACK
 shoot 10-handle 3
 # Swiping in from the edge, as a person would, should open the panel too (the emulator uses gesture
@@ -123,12 +126,18 @@ shoot 10b-swipe 2
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input swipe $((W - 3)) $((H / 2)) $((W - 330)) $((H / 2 + 10)) 60
 shoot 10c-fast-swipe 2
+# A tap on the handle itself opens nothing; only a swipe does.
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+adb shell dumpsys window windows | grep -E "Window #[0-9]+ Window\{[^}]*Edge Panel" > "$OUT/windows-after-handle-tap.txt" || true
+open_panel; sleep 2
 # A tap beside the panel closes it.
 adb shell input tap $((W / 5)) $((H / 4))
 shoot 10d-tap-away 2
 adb shell input keyevent KEYCODE_HOME; sleep 2
 # Swiping sideways across the panel turns the page: left to Widgets, then right back to Apps.
-adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+open_panel; sleep 2
 adb shell input swipe $((W * 75 / 100)) $((H * 45 / 100)) $((W * 40 / 100)) $((H * 45 / 100)) 200
 shoot 10e-swiped-left 2
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10e-ui.txt" || true
@@ -138,7 +147,7 @@ adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcar
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # A swipe in at an angle opens the panel too, and always at Apps, even when it was last left on Widgets.
-adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+open_panel; sleep 2
 adb shell input swipe $((W * 75 / 100)) $((H * 45 / 100)) $((W * 40 / 100)) $((H * 45 / 100)) 200; sleep 1
 adb shell input tap $((W / 5)) $((H / 4)); sleep 2
 adb shell input swipe $((W - 6)) $((H / 2)) $((W - 200)) $((H / 2 - 160)) 120
@@ -156,7 +165,7 @@ tap_text "Create"; sleep 3
 shoot 22-widget-added 1
 launch -a dev.bags156.edgepanel.SHOW_PANEL; sleep 3   # force-stop above stopped the handle; this starts it again
 adb shell input keyevent KEYCODE_HOME; sleep 2
-adb shell input tap $((W - 12)) $((H / 2)); sleep 2
+open_panel; sleep 2
 adb shell input swipe $((W * 75 / 100)) $((H * 45 / 100)) $((W * 40 / 100)) $((H * 45 / 100)) 200
 shoot 23-panel-widgets 3
 adb shell dumpsys appwidget | grep -A3 "hostId=HostId{user:0, app:[0-9]*, hostId:[0-9]*, pkg:$PKG}" > "$OUT/appwidget-panel-open.txt" || true
