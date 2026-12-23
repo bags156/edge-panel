@@ -51,6 +51,8 @@ final class PanelView {
         View brightness();
         /** Shows the apps you installed most recently, newest first, or goes back to the page. */
         void showRecent(boolean on);
+        /** The apps installed most recently, ready to show, or null while they're being gathered. */
+        List<RecentApps.App> recentApps();
     }
 
     /** Which page and folder are showing, whether it's every app A to Z, and whether the brightness slider is open. */
@@ -158,9 +160,12 @@ final class PanelView {
         }
 
         List<Layout.Item> items = folder != null ? folder.items : page.items;
+        // The recently installed apps come with their names and icons already loaded (in the
+        // background), so showing them doesn't hold up the swipe.
+        List<RecentApps.App> recent = state.recent ? host.recentApps() : null;
         if (state.recent) {
             items = new ArrayList<>();
-            for (AppCatalog.Entry entry : AppCatalog.recent(c, RECENT_COUNT)) items.add(Layout.Item.app(entry.component));
+            if (recent != null) for (RecentApps.App app : recent) items.add(Layout.Item.app(app.component));
         }
         int cell = cellWidth(c, layout, screenWidth);
         int wide = cardWidth(c, layout, state, screenWidth) - dp(c, 12);
@@ -170,7 +175,9 @@ final class PanelView {
         for (int i = 0; i < items.size(); i++) {
             Layout.Item item = items.get(i);
             boolean isWidget = Layout.Item.WIDGET.equals(item.type);
-            View view = isWidget ? widget(c, layout, item, wide, host) : cell(c, layout, item, i, host, icons);
+            View view = isWidget ? widget(c, layout, item, wide, host)
+                    : recent != null ? cell(c, layout, item, i, host, new Visual(recent.get(i).label, copy(c, recent.get(i).icon)))
+                    : cell(c, layout, item, i, host, icons);
             if (view == null) continue; // an uninstalled app shouldn't stop the others from showing
             GridLayout.LayoutParams params = isWidget
                     ? new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(0, layout.columns))
@@ -183,7 +190,7 @@ final class PanelView {
         }
         View body;
         if (shown == 0) {
-            TextView empty = Style.text(c, state.recent ? "No apps to show." : folder != null ? "This folder is empty."
+            TextView empty = Style.text(c, state.recent ? (recent == null ? "Finding your newest apps…" : "No apps to show.") : folder != null ? "This folder is empty."
                     : "Nothing on " + page.name + " yet.\nTap the pencil to add apps, widgets or contacts.", 14, Style.MUTED, false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(c, 18), dp(c, 22), dp(c, 18), dp(c, 22));
@@ -263,9 +270,6 @@ final class PanelView {
         Style.heading(title);
         return title;
     }
-
-    /** How many recently installed apps to show. */
-    private static final int RECENT_COUNT = 48;
 
     /** The header's pencil is this wide, in dp. */
     private static final int CONTROL_WIDTH_DP = 40;
@@ -352,7 +356,10 @@ final class PanelView {
 
     private static View cell(Context c, Layout layout, Layout.Item item, int index, Host host, Map<String, Drawable> icons) {
         Visual visual = visual(c, layout, item, host, icons);
-        if (visual == null) return null;
+        return visual == null ? null : cell(c, layout, item, index, host, visual);
+    }
+
+    private static View cell(Context c, Layout layout, Layout.Item item, int index, Host host, Visual visual) {
         LinearLayout cell = new LinearLayout(c);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -438,6 +445,11 @@ final class PanelView {
             icon = info.loadIcon(c.getPackageManager());
             icons.put(key, icon);
         }
+        return copy(c, icon);
+    }
+
+    /** Each view gets its own copy of a shared icon. */
+    static Drawable copy(Context c, Drawable icon) {
         Drawable.ConstantState state = icon.getConstantState();
         return state != null ? state.newDrawable(c.getResources()) : icon;
     }

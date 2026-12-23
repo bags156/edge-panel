@@ -108,6 +108,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService fileWork = Executors.newSingleThreadExecutor();
     private final ExecutorService iconWork = Executors.newSingleThreadExecutor();
     private final Map<String, Drawable> icons = new HashMap<>();
+    /** The preview's recently installed apps, gathered in the background on the first swipe up. */
+    private RecentApps recentApps;
     private final Map<String, Drawable> listIcons = new ConcurrentHashMap<>();
 
     @Override public void onCreate(Bundle state) {
@@ -563,6 +565,11 @@ public final class MainActivity extends Activity {
             @Override public void showPage(int index) { stageState.page = index; stageState.folder = -1; stageState.recent = false; refreshStage(); }
             @Override public void openFolder(int index) { stageState.folder = index; refreshStage(); }
             @Override public void showRecent(boolean on) { stageState.recent = on; stageState.folder = -1; refreshStage(); }
+            @Override public List<RecentApps.App> recentApps() {
+                if (recentApps == null) recentApps = new RecentApps(MainActivity.this);
+                recentApps.refresh(() -> { if (stageState.recent) refreshStage(); });
+                return recentApps.get();
+            }
             @Override public String toolLabel(Tools.Tool tool) { return tool.label; }
             @Override public View widget(Layout.Item item, int w) { return null; }
             @Override public View brightness() { return null; }
@@ -689,6 +696,7 @@ public final class MainActivity extends Activity {
             @Override public void showPage(int page) { }
             @Override public void openFolder(int index) { }
             @Override public void showRecent(boolean on) { }
+            @Override public List<RecentApps.App> recentApps() { return null; }
             @Override public String toolLabel(Tools.Tool tool) { return tool.label; }
             @Override public View widget(Layout.Item item, int width) { return null; }
             @Override public View brightness() { return null; }

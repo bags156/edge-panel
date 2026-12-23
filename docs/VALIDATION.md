@@ -358,3 +358,19 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
 - Unit test: `swipingUpForRecentAppsWorksOnlyOnPagesOfApps`.
 - Emulator: `10g-recent.png` and `10g-ui.txt` after swiping up on Apps, `10h-back-from-recent.png` and `10h-ui.txt`
   after swiping back down.
+
+## Recently installed without the stall — version 0.14.1
+
+- Will found that swiping up froze the panel for a moment. Building the list looked up the name of every launchable
+  app (each one loads that app's resources), asked for each app's install time, and loaded 48 icons, all on the main
+  thread, during the swipe.
+- `RecentApps` now gathers the list on a low-priority background thread: one query for launchable apps, their install
+  times, then names and icons for only the 48 that show. It runs when the service starts and when the panel opens,
+  and again only after an app is installed, removed or changed. A swipe up shows the ready list straight away; if it
+  isn't ready yet, the view says "Finding your newest apps…" and fills in when it is.
+- Its icons go into the panel's icon cache, so they aren't loaded twice. When a refreshed list turns out the same as
+  the one showing, the panel isn't redrawn.
+- Emulator timings (a slow CI emulator, 18 apps): gathering took 13–1039 ms off the main thread; showing Recently
+  installed took 199 ms, about the same as turning a page (98–213 ms). Before, the gathering ran inside the swipe.
+- The log records how long gathering took (`Gathered N recent apps in X ms`) and each rebuild of the panel
+  (`Recently installed built in X ms`, `Page built in X ms`). The emulator run keeps these in `logcat.txt`.

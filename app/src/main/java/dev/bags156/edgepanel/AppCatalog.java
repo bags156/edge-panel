@@ -35,31 +35,6 @@ final class AppCatalog {
     }
 
     /**
-     * Launchable apps, the most recently installed first (by when each was first installed, so an
-     * update doesn't move an app up), up to {@code limit}. Apps that came with the phone usually carry the
-     * date the phone was made, so they end up last.
-     */
-    static List<Entry> recent(Context context, int limit) {
-        PackageManager packages = context.getPackageManager();
-        List<Entry> apps = load(context);
-        java.util.Map<String, Long> installed = new java.util.HashMap<>();
-        for (Entry entry : apps) {
-            String app = entry.component.substring(0, entry.component.indexOf('/'));
-            if (installed.containsKey(app)) continue;
-            long when = 0;
-            try {
-                when = packages.getPackageInfo(app, 0).firstInstallTime;
-            } catch (PackageManager.NameNotFoundException ignored) {
-                // Just uninstalled; it sorts last.
-            }
-            installed.put(app, when);
-        }
-        apps.sort((a, b) -> Long.compare(installed.get(b.component.substring(0, b.component.indexOf('/'))),
-                installed.get(a.component.substring(0, a.component.indexOf('/')))));
-        return apps.size() > limit ? new ArrayList<>(apps.subList(0, limit)) : apps;
-    }
-
-    /**
      * The screen to open for a pinned app. If an update renamed or disabled the pinned launcher
      * activity, falls back to the app's current main screen so the pin keeps working.
      * Returns null when the app isn't installed or has no launchable screen.
