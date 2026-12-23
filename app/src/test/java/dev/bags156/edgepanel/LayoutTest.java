@@ -277,4 +277,16 @@ public class LayoutTest {
         assertFalse(Layout.isWebAddress("file:///sdcard/secret"));
         assertFalse(Layout.isWebAddress("intent://evil#Intent;end"));
     }
+
+    @Test public void swipingUpForRecentAppsWorksOnlyOnPagesOfApps() {
+        java.util.List<Layout.Item> items = new java.util.ArrayList<>();
+        assertFalse("an empty page", Layout.isAppPage(items));
+        Layout.Item contact = new Layout.Item(Layout.Item.CONTACT);
+        items.add(contact);
+        assertFalse("only contacts", Layout.isAppPage(items));
+        items.add(Layout.Item.app("com.example/.Main"));
+        assertTrue("apps and contacts", Layout.isAppPage(items));
+        items.add(new Layout.Item(Layout.Item.WIDGET));
+        assertFalse("a widget scrolls up and down itself", Layout.isAppPage(items));
+    }
 }

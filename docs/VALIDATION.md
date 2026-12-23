@@ -343,3 +343,18 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
   click; only the swipe opens it. The click listener stays for TalkBack's double tap.
 - The screenshot script opens the panel with `open_panel` (a swipe in from the handle) everywhere it used to tap.
   `windows-after-handle-tap.txt` lists the Edge Panel windows after a plain tap on the handle: just the handle.
+
+## Swipe up for recently installed apps — version 0.14.0
+
+- Will asked to swipe up on the Apps page to see his apps sorted by most recently installed. Swiping up on a page of
+  apps (apps or folders, no widgets) shows **Recently installed**: the 48 newest launchable apps, newest first, by
+  when each was first installed, so an app update doesn't move it up. Swiping down at the top of that list, the back
+  arrow, or Back returns to the page; switching pages or closing the panel leaves it too. The swipes up and down work
+  from the header as well as the icons (sideways page swipes still start below the tabs, which scroll sideways).
+- On a page that scrolls, the swipe up only counts once the page is at its bottom, so scrolling still works. Pages with
+  widgets don't take the swipe, since widgets are scrolled up and down themselves.
+- The install times come from the package manager; no new permission is needed (Edge Panel can already see launchable
+  apps through its launcher `<queries>` entry).
+- Unit test: `swipingUpForRecentAppsWorksOnlyOnPagesOfApps`.
+- Emulator: `10g-recent.png` and `10g-ui.txt` after swiping up on Apps, `10h-back-from-recent.png` and `10h-ui.txt`
+  after swiping back down.

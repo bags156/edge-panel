@@ -63,6 +63,19 @@ final class Layout {
 
     static String newId() { return "p" + UUID.randomUUID().toString().replace("-", "").substring(0, 10); }
 
+    /**
+     * Whether a page is one of apps (some apps or folders and no widgets), where swiping up shows
+     * the apps installed most recently. Pages with widgets scroll and get swiped up and down themselves.
+     */
+    static boolean isAppPage(java.util.List<Item> items) {
+        boolean apps = false;
+        for (Item item : items) {
+            if (Item.WIDGET.equals(item.type)) return false;
+            if (Item.APP.equals(item.type) || Item.FOLDER.equals(item.type)) apps = true;
+        }
+        return apps;
+    }
+
     /** Whether the handle steps aside while this app (a package name) is in front. */
     boolean hidesIn(String packageName) {
         if (packageName == null) return false;

@@ -20,6 +20,8 @@ version and the exact original Panels failure symptoms are still to be confirmed
 | Swipe in at an angle, up-and-in or down-and-in | Panel opens at Apps |
 | Swipe left, then right, across the panel | Moves to Widgets, then back to Apps; a tick on each turn |
 | Leave the panel on Widgets, close it, swipe in again | Opens at Apps |
+| On Apps, swipe up across the icons | "Recently installed" shows your newest apps first; tapping one opens it and closes the panel |
+| In Recently installed, swipe down at the top; open it again and press Back | Back to Apps both times |
 | On the Widgets page, tap Calendar and choose Use its widget instead | Calendar's widgets with previews; the chosen one replaces the Calendar icon |
 | Tap the handle | Nothing opens |
 | Swipe in, then tap outside; swipe in, then Back | Opens and dismisses predictably |
