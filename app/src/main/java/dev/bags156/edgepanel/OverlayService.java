@@ -141,6 +141,7 @@ public final class OverlayService extends Service implements PanelView.Host {
     /** Whether widget updates are coming in: only while the panel is open, to save battery. */
     private boolean listening;
     private final Map<String, Drawable> iconCache = new HashMap<>();
+    private RecentApps recentApps;
     private CameraManager cameras;
     private String torchCamera;
     private boolean torchOn;
@@ -157,7 +158,10 @@ public final class OverlayService extends Service implements PanelView.Host {
         @Override public void onReceive(Context context, Intent intent) { closePanel(); } // screen off, Home or Recent apps
     };
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { iconCache.clear(); }
+        @Override public void onReceive(Context context, Intent intent) {
+            iconCache.clear();
+            if (recentApps != null) recentApps.forget();
+        }
     };
 
     @SuppressWarnings("deprecation")
@@ -167,6 +171,8 @@ public final class OverlayService extends Service implements PanelView.Host {
         windows = getSystemService(WindowManager.class);
         prefs = new PanelPreferences(this);
         layout = prefs.layout();
+        recentApps = new RecentApps(this);
+        recentApps.refresh(this::recentAppsReady); // in the background, ready for the first swipe up
         prefs.values.registerOnSharedPreferenceChangeListener(preferenceListener);
         IntentFilter system = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         system.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
@@ -489,6 +495,9 @@ public final class OverlayService extends Service implements PanelView.Host {
         state.recent = false;
         state.brightness = false;
         listenToWidgets(true);
+        // Gets the recently installed apps ready in the background, for a swipe up (only the first time,
+        // or after apps change).
+        recentApps.refresh(this::recentAppsReady);
         Point size = screen();
         handleCenterY = from != null && from.getLayoutParams() instanceof WindowManager.LayoutParams
                 ? ((WindowManager.LayoutParams) from.getLayoutParams()).y + from.getHeight() / 2
@@ -601,6 +610,7 @@ public final class OverlayService extends Service implements PanelView.Host {
     /** Shows the panel's new page or folder, growing or shrinking from the top as Message Center's panel does. */
     private void rerender() {
         if (panel == null) return;
+        long started = SystemClock.uptimeMillis();
         Point size = screen();
         panel.removeAllViews();
         panel.addView(PanelView.build(ui(), layout, state, size.x, maxGridHeight(size), this, iconCache),
@@ -611,6 +621,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         Rect safe = safeInsets();
         params.y = Math.max(safe.top + dp(8), Math.min(params.y, size.y - safe.bottom - dp(8) - params.height));
         try { windows.updateViewLayout(panel, params); } catch (RuntimeException ignored) { }
+        Log.d(TAG, (state.recent ? "Recently installed" : "Page") + " built in " + (SystemClock.uptimeMillis() - started) + " ms");
     }
 
     private void goBack() {
@@ -679,6 +690,19 @@ public final class OverlayService extends Service implements PanelView.Host {
         state.recent = on;
         state.folder = -1;
         rerender();
+    }
+
+    @Override public List<RecentApps.App> recentApps() {
+        recentApps.refresh(this::recentAppsReady);
+        return recentApps.get();
+    }
+
+    private void recentAppsReady() {
+        List<RecentApps.App> apps = recentApps.get();
+        if (apps != null) for (RecentApps.App app : apps) {
+            if (!iconCache.containsKey(app.component)) iconCache.put(app.component, app.icon);
+        }
+        if (panel != null && state.recent) rerender(); // it was still saying "Finding your newest apps"
     }
 
     @Override public String toolLabel(Tools.Tool tool) {
