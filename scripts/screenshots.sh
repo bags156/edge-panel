@@ -149,7 +149,7 @@ adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcar
 adb shell input swipe $((W * 60 / 100)) $((H * 50 / 100)) $((W * 60 / 100)) $((H * 28 / 100)) 220
 shoot 10g-recent 2
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10g-ui.txt" || true
-adb shell input swipe $((W * 65 / 100)) $((H * 40 / 100)) $((W * 65 / 100)) $((H * 65 / 100)) 220
+adb shell input swipe $((W * 60 / 100)) $((H * 50 / 100)) $((W * 60 / 100)) $((H * 72 / 100)) 220
 shoot 10h-back-from-recent 2
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10h-ui.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 2

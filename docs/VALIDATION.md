@@ -349,7 +349,8 @@ Not yet checked on the OnePlus 15: looking up real contact photos after allowing
 - Will asked to swipe up on the Apps page to see his apps sorted by most recently installed. Swiping up on a page of
   apps (apps or folders, no widgets) shows **Recently installed**: the 48 newest launchable apps, newest first, by
   when each was first installed, so an app update doesn't move it up. Swiping down at the top of that list, the back
-  arrow, or Back returns to the page; switching pages or closing the panel leaves it too.
+  arrow, or Back returns to the page; switching pages or closing the panel leaves it too. The swipes up and down work
+  from the header as well as the icons (sideways page swipes still start below the tabs, which scroll sideways).
 - On a page that scrolls, the swipe up only counts once the page is at its bottom, so scrolling still works. Pages with
   widgets don't take the swipe, since widgets are scrolled up and down themselves.
 - The install times come from the package manager; no new permission is needed (Edge Panel can already see launchable

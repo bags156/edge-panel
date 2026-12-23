@@ -467,7 +467,7 @@ final class PanelView {
         private View body;
         private Runnable previous, next, up, down;
         private float downX, downY;
-        private boolean watching, swiping;
+        private boolean inBody, swiping;
         /** -1 while a swipe up is being followed, 1 while a swipe down is, 0 otherwise. */
         private int lifting;
         private VelocityTracker velocity;
@@ -515,18 +515,18 @@ final class PanelView {
                     downY = event.getRawY();
                     swiping = false;
                     lifting = 0;
-                    // Only from the page itself: the header's tabs scroll sideways on their own.
-                    watching = event.getY() >= body.getTop();
+                    // Sideways only from the page itself: the header's tabs scroll sideways on their own.
+                    // Up and down work from the header too.
+                    inBody = event.getY() >= body.getTop();
                     if (velocity != null) velocity.recycle();
                     velocity = VelocityTracker.obtain();
                     velocity.addMovement(event);
                     return false;
                 case MotionEvent.ACTION_MOVE: {
-                    if (!watching) return false;
                     if (velocity != null) velocity.addMovement(event);
                     float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
                     if (!swiping && lifting == 0) {
-                        if ((previous != null || next != null) && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        if (inBody && (previous != null || next != null) && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
                             swiping = true;
                             downX += Math.signum(dx) * slop; // start following from here, without a jump
                         } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.5f) {
