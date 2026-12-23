@@ -486,6 +486,7 @@ public final class OverlayService extends Service implements PanelView.Host {
         if (layout.haptics && from != null) from.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         panelOnRight = onRight;
         state.folder = -1;
+        state.recent = false;
         state.brightness = false;
         listenToWidgets(true);
         Point size = screen();
@@ -618,7 +619,8 @@ public final class OverlayService extends Service implements PanelView.Host {
             swipeTakenAt = 0; // the Back from the swipe that opened the panel
             return;
         }
-        if (state.folder >= 0) openFolder(-1);
+        if (state.recent) { state.rise = -1; showRecent(false); }
+        else if (state.folder >= 0) openFolder(-1);
         else closePanel();
     }
 
@@ -664,11 +666,18 @@ public final class OverlayService extends Service implements PanelView.Host {
     @Override public void showPage(int page) {
         state.page = page;
         state.folder = -1;
+        state.recent = false;
         rerender();
     }
 
     @Override public void openFolder(int index) {
         state.folder = index;
+        rerender();
+    }
+
+    @Override public void showRecent(boolean on) {
+        state.recent = on;
+        state.folder = -1;
         rerender();
     }
 

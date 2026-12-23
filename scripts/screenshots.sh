@@ -144,6 +144,14 @@ adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcar
 adb shell input swipe $((W * 45 / 100)) $((H * 45 / 100)) $((W * 80 / 100)) $((H * 45 / 100)) 200
 shoot 10f-swiped-right 2
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10f-ui.txt" || true
+# Swiping up on the Apps page shows the most recently installed apps; swiping down goes back.
+# (from the second row of icons, which is inside the panel)
+adb shell input swipe $((W * 60 / 100)) $((H * 50 / 100)) $((W * 60 / 100)) $((H * 28 / 100)) 220
+shoot 10g-recent 2
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10g-ui.txt" || true
+adb shell input swipe $((W * 65 / 100)) $((H * 40 / 100)) $((W * 65 / 100)) $((H * 65 / 100)) 220
+shoot 10h-back-from-recent 2
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/10h-ui.txt" || true
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
 # A swipe in at an angle opens the panel too, and always at Apps, even when it was last left on Widgets.

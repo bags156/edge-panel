@@ -49,14 +49,20 @@ final class PanelView {
         View widget(Layout.Item item, int width);
         /** The brightness slider, or null where it can't work. */
         View brightness();
+        /** Shows the apps you installed most recently, newest first, or goes back to the page. */
+        void showRecent(boolean on);
     }
 
     /** Which page and folder are showing, whether it's every app A to Z, and whether the brightness slider is open. */
     static final class State {
         int page, folder = -1;
         boolean brightness;
+        /** Whether the recently installed apps are showing (swipe up on a page; down or Back to leave). */
+        boolean recent;
         /** Which side the next page slides in from: 1 the right, -1 the left, 0 no slide. */
         int slide;
+        /** Which way the next view rises: 1 up from below, -1 down from above, 0 not at all. */
+        int rise;
     }
 
     static int cellWidth(Context c, Layout layout, int screenWidth) {
@@ -73,7 +79,7 @@ final class PanelView {
     /** Wider on a page with widgets: most are laid out for about 320 dp or more. */
     static int cardWidth(Context c, Layout layout, State state, int screenWidth) {
         int width = cardWidth(c, layout, screenWidth);
-        if (state.folder >= 0 || state.page >= layout.pages.size()) return width;
+        if (state.recent || state.folder >= 0 || state.page >= layout.pages.size()) return width;
         for (Layout.Item item : layout.pages.get(state.page).items) {
             if (Layout.Item.WIDGET.equals(item.type)) {
                 return Math.max(width, Math.min(Style.dp(c, 360), screenWidth - Style.dp(c, 28)));
@@ -98,7 +104,7 @@ final class PanelView {
 
         if (state.page >= layout.pages.size()) state.page = 0;
         Layout.Page page = layout.pages.get(state.page);
-        Layout.Item folder = state.folder >= 0 && state.folder < page.items.size()
+        Layout.Item folder = !state.recent && state.folder >= 0 && state.folder < page.items.size()
                 && Layout.Item.FOLDER.equals(page.items.get(state.folder).type) ? page.items.get(state.folder) : null;
         if (folder == null) state.folder = -1;
 
@@ -108,7 +114,11 @@ final class PanelView {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setMinimumHeight(dp(c, 44));
         top.setPadding(0, 0, 0, dp(c, 4));
-        if (folder != null) {
+        if (state.recent) {
+            top.addView(control(c, R.drawable.ic_back, "Back to " + page.name, () -> { state.rise = -1; host.showRecent(false); }),
+                    new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
+            top.addView(title(c, "Recently installed"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        } else if (folder != null) {
             top.addView(control(c, R.drawable.ic_back, "Back to " + page.name, () -> host.openFolder(-1)),
                     new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
             top.addView(title(c, folder.label), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -148,6 +158,10 @@ final class PanelView {
         }
 
         List<Layout.Item> items = folder != null ? folder.items : page.items;
+        if (state.recent) {
+            items = new ArrayList<>();
+            for (AppCatalog.Entry entry : AppCatalog.recent(c, RECENT_COUNT)) items.add(Layout.Item.app(entry.component));
+        }
         int cell = cellWidth(c, layout, screenWidth);
         int wide = cardWidth(c, layout, state, screenWidth) - dp(c, 12);
         GridLayout grid = new GridLayout(c);
@@ -169,7 +183,7 @@ final class PanelView {
         }
         View body;
         if (shown == 0) {
-            TextView empty = Style.text(c, folder != null ? "This folder is empty."
+            TextView empty = Style.text(c, state.recent ? "No apps to show." : folder != null ? "This folder is empty."
                     : "Nothing on " + page.name + " yet.\nTap the pencil to add apps, widgets or contacts.", 14, Style.MUTED, false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(c, 18), dp(c, 22), dp(c, 18), dp(c, 22));
@@ -188,17 +202,31 @@ final class PanelView {
 
         // Swipe sideways across a page to turn to the next one or back; not in a folder, or with the
         // brightness slider open (that slider is swiped sideways itself).
-        if (folder == null && !state.brightness && layout.pages.size() > 1) {
+        if (folder == null && !state.recent && !state.brightness && layout.pages.size() > 1) {
             final int at = state.page;
             Runnable previous = at > 0 ? () -> { state.slide = -1; host.showPage(at - 1); } : null;
             Runnable next = at < layout.pages.size() - 1 ? () -> { state.slide = 1; host.showPage(at + 1); } : null;
             card.pages(body, previous, next);
+        }
+        // Swipe up at the bottom of a page for the apps installed most recently; down at the top of
+        // that list (or Back) to return. Only on pages of apps: not on pages with widgets, which
+        // scroll and are swiped up and down themselves.
+        if (state.recent) {
+            card.lifts(body, null, () -> { state.rise = -1; host.showRecent(false); });
+        } else if (folder == null && !state.brightness && Layout.isAppPage(page.items)) {
+            card.lifts(body, () -> { state.rise = 1; host.showRecent(true); }, null);
         }
         if (state.slide != 0) {
             body.setTranslationX(state.slide * dp(c, 64));
             body.setAlpha(0f);
             body.animate().translationX(0).alpha(1f).setDuration(220).setInterpolator(new DecelerateInterpolator(1.6f)).start();
             state.slide = 0;
+        }
+        if (state.rise != 0) {
+            body.setTranslationY(state.rise * dp(c, 72));
+            body.setAlpha(0f);
+            body.animate().translationY(0).alpha(1f).setDuration(240).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            state.rise = 0;
         }
         return card;
     }
@@ -235,6 +263,9 @@ final class PanelView {
         Style.heading(title);
         return title;
     }
+
+    /** How many recently installed apps to show. */
+    private static final int RECENT_COUNT = 48;
 
     /** The header's pencil is this wide, in dp. */
     private static final int CONTROL_WIDTH_DP = 40;
@@ -434,9 +465,11 @@ final class PanelView {
     static final class Card extends LinearLayout {
         private final int slop, turnAt, flingAt;
         private View body;
-        private Runnable previous, next;
+        private Runnable previous, next, up, down;
         private float downX, downY;
         private boolean watching, swiping;
+        /** -1 while a swipe up is being followed, 1 while a swipe down is, 0 otherwise. */
+        private int lifting;
         private VelocityTracker velocity;
 
         Card(Context context) {
@@ -454,7 +487,14 @@ final class PanelView {
             this.next = next;
         }
 
-        private boolean turns() { return body != null && (previous != null || next != null); }
+        /** What a swipe up (at the bottom of the page) or down (at the top) does; null for nothing. */
+        void lifts(View body, Runnable up, Runnable down) {
+            this.body = body;
+            this.up = up;
+            this.down = down;
+        }
+
+        private boolean turns() { return body != null && (previous != null || next != null || up != null || down != null); }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
             // Taps, long presses and scrolling up and down still reach the icons and widgets.
@@ -463,17 +503,18 @@ final class PanelView {
 
         @Override public boolean onTouchEvent(MotionEvent event) {
             // A swipe that starts between icons lands here rather than on a child.
-            if (turns() && (watch(event) || swiping)) return true;
+            if (turns() && (watch(event) || swiping || lifting != 0)) return true;
             return super.onTouchEvent(event);
         }
 
-        /** Follows one touch; true once it has turned into a sideways swipe. */
+        /** Follows one touch; true once it has turned into a swipe the card handles. */
         private boolean watch(MotionEvent event) {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = event.getRawX();
                     downY = event.getRawY();
                     swiping = false;
+                    lifting = 0;
                     // Only from the page itself: the header's tabs scroll sideways on their own.
                     watching = event.getY() >= body.getTop();
                     if (velocity != null) velocity.recycle();
@@ -484,32 +525,46 @@ final class PanelView {
                     if (!watching) return false;
                     if (velocity != null) velocity.addMovement(event);
                     float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
-                    if (!swiping && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                        swiping = true;
-                        downX += Math.signum(dx) * slop; // start following from here, without a jump
-                        body.animate().cancel();
-                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    if (!swiping && lifting == 0) {
+                        if ((previous != null || next != null) && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                            swiping = true;
+                            downX += Math.signum(dx) * slop; // start following from here, without a jump
+                        } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                            // Up only once the page can't scroll further down; down only at its top.
+                            if (dy < 0 && up != null && !body.canScrollVertically(1)) lifting = -1;
+                            else if (dy > 0 && down != null && !body.canScrollVertically(-1)) lifting = 1;
+                            if (lifting != 0) downY += Math.signum(dy) * slop;
+                        }
+                        if (swiping || lifting != 0) {
+                            body.animate().cancel();
+                            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                        }
                     }
                     if (swiping) follow(event.getRawX() - downX);
-                    return swiping;
+                    if (lifting != 0) followUp(event.getRawY() - downY);
+                    return swiping || lifting != 0;
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
-                    boolean was = swiping;
+                    boolean was = swiping, lifted = lifting != 0;
                     swiping = false;
-                    float speed = 0;
+                    float speedX = 0, speedY = 0;
                     if (velocity != null) {
                         velocity.addMovement(event);
                         velocity.computeCurrentVelocity(1000);
-                        speed = velocity.getXVelocity();
+                        speedX = velocity.getXVelocity();
+                        speedY = velocity.getYVelocity();
                         velocity.recycle();
                         velocity = null;
                     }
-                    if (was) settle(event.getRawX() - downX, speed, event.getActionMasked() == MotionEvent.ACTION_UP);
-                    return was;
+                    boolean letGo = event.getActionMasked() == MotionEvent.ACTION_UP;
+                    if (was) settle(event.getRawX() - downX, speedX, letGo);
+                    if (lifted) settleUp(event.getRawY() - downY, speedY, letGo);
+                    lifting = 0;
+                    return was || lifted;
                 }
                 default:
-                    return swiping;
+                    return swiping || lifting != 0;
             }
         }
 
@@ -518,6 +573,13 @@ final class PanelView {
             float shift = dx * (open ? 0.9f : 0.22f);
             body.setTranslationX(shift);
             body.setAlpha(1f - Math.min(0.5f, Math.abs(shift) / Math.max(1, getWidth())));
+        }
+
+        private void followUp(float dy) {
+            // Only the way it was going: it gives, rather than following all the way.
+            float shift = lifting < 0 ? Math.min(0, dy) * 0.4f : Math.max(0, dy) * 0.4f;
+            body.setTranslationY(shift);
+            body.setAlpha(1f - Math.min(0.4f, Math.abs(shift) / Math.max(1, getHeight())));
         }
 
         private void settle(float dx, float speed, boolean letGo) {
@@ -530,6 +592,18 @@ final class PanelView {
                 post(turn); // the page is rebuilt, so not in the middle of handling this touch
             } else {
                 body.animate().translationX(0).alpha(1f).setDuration(260).setInterpolator(new OvershootInterpolator(1.4f)).start();
+            }
+        }
+
+        private void settleUp(float dy, float speed, boolean letGo) {
+            boolean far = lifting < 0 ? dy < -turnAt : dy > turnAt;
+            boolean flung = lifting < 0 ? speed < -flingAt : speed > flingAt;
+            Runnable go = letGo && (far || flung) ? (lifting < 0 ? up : down) : null;
+            if (go != null) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                post(go);
+            } else {
+                body.animate().translationY(0).alpha(1f).setDuration(260).setInterpolator(new OvershootInterpolator(1.4f)).start();
             }
         }
     }

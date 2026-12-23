@@ -9,7 +9,8 @@ This is an independent implementation; it contains no Panels source code or asse
 - A slim handle on the left, right or both edges, in the style of Message Center's side panel. Swipe in to open
   the panel at Apps (a tap does nothing, so brushing the edge won't open it); hold the handle and drag to move it.
 - A floating black card that slides out beside the handle, with page tabs, a pencil to edit it, and your items.
-  Swipe left or right across a page to move to the next or previous one, or tap its tab.
+  Swipe left or right across a page to move to the next or previous one, or tap its tab. Swipe up on a page of
+  apps to see the apps you installed most recently, newest first; swipe down or press Back to go back.
   A tap outside or Back dismisses it, and so does opening anything from it, widgets included; the outside tap
   never reaches the app underneath.
 - Hide for a minute: Chrome, Brave and some banking apps won't take a tap while another app's window is on screen.

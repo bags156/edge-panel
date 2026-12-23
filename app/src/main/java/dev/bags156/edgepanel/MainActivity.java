@@ -560,8 +560,9 @@ public final class MainActivity extends Activity {
                 else toast(preview);
             }
             @Override public void edit() { if (screen != PAGE) { pageIndex = stageState.page; screen = PAGE; render(); } }
-            @Override public void showPage(int index) { stageState.page = index; stageState.folder = -1; refreshStage(); }
+            @Override public void showPage(int index) { stageState.page = index; stageState.folder = -1; stageState.recent = false; refreshStage(); }
             @Override public void openFolder(int index) { stageState.folder = index; refreshStage(); }
+            @Override public void showRecent(boolean on) { stageState.recent = on; stageState.folder = -1; refreshStage(); }
             @Override public String toolLabel(Tools.Tool tool) { return tool.label; }
             @Override public View widget(Layout.Item item, int w) { return null; }
             @Override public View brightness() { return null; }
@@ -687,6 +688,7 @@ public final class MainActivity extends Activity {
             @Override public void edit() { }
             @Override public void showPage(int page) { }
             @Override public void openFolder(int index) { }
+            @Override public void showRecent(boolean on) { }
             @Override public String toolLabel(Tools.Tool tool) { return tool.label; }
             @Override public View widget(Layout.Item item, int width) { return null; }
             @Override public View brightness() { return null; }
